@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/database/app_database.dart';
 import '../../features/admin/admin_console_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/tactics/tactic_editor_screen.dart';
+import '../../features/tactics/tactics_list_screen.dart';
 import '../../features/team/team_settings_screen.dart';
 import '../../features/team/team_setup_screen.dart';
 
@@ -53,8 +56,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/login', name: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(path: '/team-setup', name: '/team-setup', builder: (context, state) => const TeamSetupScreen()),
       GoRoute(path: '/home', name: '/home', builder: (context, state) => const HomeScreen()),
-      GoRoute(path: '/tactics', name: '/tactics', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-04: 作戦板一覧')),
-      GoRoute(path: '/tactics/editor', name: '/tactics/editor', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-05: 作戦板エディタ（横画面固定）')),
+      GoRoute(path: '/tactics', name: '/tactics', builder: (context, state) => const TacticsListScreen()),
+      GoRoute(
+        path: '/tactics/editor',
+        name: '/tactics/editor',
+        builder: (context, state) => TacticEditorScreen(existingTactic: state.extra as LocalTactic?),
+      ),
       GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-06: 練習メニュー・スケジュール管理')),
       GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
       GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-09: オフィシャル事前設定')),
