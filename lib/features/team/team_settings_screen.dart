@@ -1,0 +1,528 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
+import 'team_provider.dart';
+
+class TeamMemberItem {
+  final String userId;
+  final String displayName;
+  final String role; // 'coach' | 'player'
+  final bool canCreateContent;
+  final int? uniformNumber;
+
+  const TeamMemberItem({
+    required this.userId,
+    required this.displayName,
+    required this.role,
+    required this.canCreateContent,
+    this.uniformNumber,
+  });
+
+  bool get isCoach => role == 'coach';
+}
+
+final teamMembersListProvider = FutureProvider.family<List<TeamMemberItem>, String>((ref, teamId) async {
+  final client = Supabase.instance.client;
+  final res = await client
+      .from('team_members')
+      .select('user_id, role, can_create_content, uniform_number, profiles(display_name)')
+      .eq('team_id', teamId)
+      .order('joined_at', ascending: true);
+
+  return (res as List).map((row) {
+    final profile = row['profiles'] as Map<String, dynamic>?;
+    return TeamMemberItem(
+      userId: row['user_id'] as String,
+      displayName: (profile?['display_name'] as String?) ?? '名称未設定メンバー',
+      role: row['role'] as String,
+      canCreateContent: (row['can_create_content'] as bool?) ?? false,
+      uniformNumber: row['uniform_number'] as int?,
+    );
+  }).toList();
+});
+
+/// SCR-12: チーム設定・メンバー権限・招待コード発行画面
+class TeamSettingsScreen extends ConsumerStatefulWidget {
+  const TeamSettingsScreen({super.key});
+
+  @override
+  ConsumerState<TeamSettingsScreen> createState() => _TeamSettingsScreenState();
+}
+
+class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
+  String? _activeInviteCode;
+  DateTime? _inviteExpiresAt;
+  Timer? _countdownTimer;
+  Duration _remaining = Duration.zero;
+  bool _isGeneratingCode = false;
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startCountdown(DateTime expiresAt) {
+    _countdownTimer?.cancel();
+    _inviteExpiresAt = expiresAt;
+    _remaining = expiresAt.difference(DateTime.now());
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final diff = expiresAt.difference(DateTime.now());
+      setState(() {
+        if (diff.isNegative) {
+          _remaining = Duration.zero;
+          _activeInviteCode = null;
+          _countdownTimer?.cancel();
+        } else {
+          _remaining = diff;
+        }
+      });
+    });
+  }
+
+  Future<void> _generateInviteCode(String teamId) async {
+    setState(() => _isGeneratingCode = true);
+    try {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      final rand = Random.secure();
+      final code = List.generate(8, (_) => chars[rand.nextInt(chars.length)]).join();
+      final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 10));
+
+      await Supabase.instance.client.from('team_invites').insert({
+        'team_id': teamId,
+        'invite_code': code,
+        'expires_at': expiresAt.toIso8601String(),
+        'created_by': Supabase.instance.client.auth.currentUser!.id,
+      });
+
+      if (!mounted) return;
+      setState(() {
+        _activeInviteCode = code;
+      });
+      _startCountdown(expiresAt.toLocal());
+      _showSnack('10分間有効な招待コードを発行しました');
+    } catch (e) {
+      _showSnack('招待コードの発行に失敗しました: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isGeneratingCode = false);
+    }
+  }
+
+  Future<void> _toggleCreatePermission(String teamId, TeamMemberItem member, bool value) async {
+    try {
+      await Supabase.instance.client
+          .from('team_members')
+          .update({'can_create_content': value})
+          .eq('team_id', teamId)
+          .eq('user_id', member.userId);
+      ref.invalidate(teamMembersListProvider(teamId));
+      _showSnack('${member.displayName} の作成権限を${value ? "付与" : "解除"}しました');
+    } catch (e) {
+      _showSnack('権限の更新に失敗しました: $e', isError: true);
+    }
+  }
+
+  Future<void> _editUniformNumber(String teamId, TeamMemberItem member) async {
+    final controller = TextEditingController(text: member.uniformNumber?.toString() ?? '');
+    final result = await showDialog<int?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${member.displayName} の背番号設定'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '背番号（0〜99 / 空欄で解除）'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
+          ElevatedButton(
+            onPressed: () {
+              final raw = controller.text.trim();
+              if (raw.isEmpty) {
+                Navigator.pop(ctx, -1);
+              } else {
+                final numVal = int.tryParse(raw);
+                if (numVal != null && numVal >= 0 && numVal <= 99) {
+                  Navigator.pop(ctx, numVal);
+                }
+              }
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == null) return;
+    try {
+      await Supabase.instance.client
+          .from('team_members')
+          .update({'uniform_number': result == -1 ? null : result})
+          .eq('team_id', teamId)
+          .eq('user_id', member.userId);
+      ref.invalidate(teamMembersListProvider(teamId));
+      ref.invalidate(userTeamsProvider);
+      _showSnack('背番号を更新しました');
+    } catch (e) {
+      _showSnack('背番号の更新に失敗しました: $e', isError: true);
+    }
+  }
+
+  Future<void> _renameTeam(String teamId, String currentName) async {
+    final controller = TextEditingController(text: currentName);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('チーム名の変更'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: '新しいチーム名'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
+          ElevatedButton(
+            onPressed: () {
+              if (controller.text.trim().isNotEmpty) {
+                Navigator.pop(ctx, controller.text.trim());
+              }
+            },
+            child: const Text('変更する'),
+          ),
+        ],
+      ),
+    );
+
+    if (newName == null || newName == currentName) return;
+    try {
+      await Supabase.instance.client.from('teams').update({'name': newName}).eq('id', teamId);
+      ref.invalidate(userTeamsProvider);
+      _showSnack('チーム名を「$newName」に変更しました');
+    } catch (e) {
+      _showSnack('チーム名の変更に失敗しました: $e', isError: true);
+    }
+  }
+
+  Future<void> _removeMember(String teamId, TeamMemberItem member) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('メンバーの除名確認'),
+        content: Text('${member.displayName} をチームから除名しますか？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('除名する'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    try {
+      await Supabase.instance.client
+          .from('team_members')
+          .delete()
+          .eq('team_id', teamId)
+          .eq('user_id', member.userId);
+      ref.invalidate(teamMembersListProvider(teamId));
+      _showSnack('${member.displayName} を除名しました');
+    } catch (e) {
+      _showSnack('除名処理に失敗しました: $e', isError: true);
+    }
+  }
+
+  void _showSnack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: isError ? AppColors.danger : AppColors.success),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentTeam = ref.watch(currentTeamProvider);
+    if (currentTeam == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final membersAsync = ref.watch(teamMembersListProvider(currentTeam.teamId));
+    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+
+    final mm = _remaining.inMinutes.toString().padLeft(2, '0');
+    final ss = (_remaining.inSeconds % 60).toString().padLeft(2, '0');
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('チーム設定・メンバー管理'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. チーム基本情報カード
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('チーム名', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    currentTeam.teamName,
+                                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (currentTeam.isCoach)
+                              OutlinedButton.icon(
+                                onPressed: () => _renameTeam(currentTeam.teamId, currentTeam.teamName),
+                                icon: const Icon(Icons.edit, size: 18),
+                                label: const Text('名前変更'),
+                              ),
+                          ],
+                        ),
+                        const Divider(height: 24),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('クラウド動画ストレージ使用量', style: TextStyle(fontSize: 14)),
+                            Text(
+                              '${currentTeam.storageUsedMb.toStringAsFixed(1)} / 200.0 MB',
+                              style: AppTheme.tabularNumber(
+                                fontSize: 15,
+                                color: currentTeam.storageUsedMb >= 160 ? AppColors.warning : AppColors.primaryNavy,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(
+                          value: (currentTeam.storageUsedMb / 200.0).clamp(0.0, 1.0),
+                          minHeight: 8,
+                          borderRadius: BorderRadius.circular(4),
+                          backgroundColor: AppColors.border,
+                          color: currentTeam.storageUsedMb >= 180 ? AppColors.danger : AppColors.accentOrange,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // 2. 監督専用：10分有効招待コード発行カード
+                if (currentTeam.isCoach) ...[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.vpn_key, color: AppColors.accentOrange),
+                              SizedBox(width: 8),
+                              Text('メンバー招待コード発行（監督専用）', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            '発行から10分間のみ有効な8桁の参加コードを生成します。選手に共有してください。',
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                          ),
+                          const SizedBox(height: 14),
+                          if (_activeInviteCode != null && _inviteExpiresAt != null)
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryNavy.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.primaryNavy),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _activeInviteCode!,
+                                        style: AppTheme.tabularNumber(
+                                          fontSize: 24,
+                                          color: AppColors.primaryNavy,
+                                        ).copyWith(letterSpacing: 3),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '残り有効時間: $mm:$ss',
+                                        style: AppTheme.tabularNumber(fontSize: 13, color: AppColors.danger),
+                                      ),
+                                    ],
+                                  ),
+                                  ElevatedButton.icon(
+                                    onPressed: () {
+                                      Clipboard.setData(ClipboardData(text: _activeInviteCode!));
+                                      _showSnack('招待コードをクリップボードにコピーしました');
+                                    },
+                                    icon: const Icon(Icons.copy, size: 18),
+                                    label: const Text('コピー'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            ElevatedButton.icon(
+                              onPressed: _isGeneratingCode ? null : () => _generateInviteCode(currentTeam.teamId),
+                              icon: const Icon(Icons.qr_code_2),
+                              label: _isGeneratingCode
+                                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  : const Text('招待コードを発行する（10分間有効）'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                // 3. 所属メンバー一覧＆権限管理
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('所属メンバー一覧', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 12),
+                        membersAsync.when(
+                          loading: () => const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
+                          error: (e, _) => Text('メンバー読み込みエラー: $e', style: const TextStyle(color: AppColors.danger)),
+                          data: (members) {
+                            return ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: members.length,
+                              separatorBuilder: (_, __) => const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final m = members[index];
+                                final isMe = m.userId == currentUserId;
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  child: Row(
+                                    children: [
+                                      // 背番号バッジ
+                                      InkWell(
+                                        onTap: (currentTeam.isCoach || isMe)
+                                            ? () => _editUniformNumber(currentTeam.teamId, m)
+                                            : null,
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          width: 46,
+                                          height: 46,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: m.isCoach ? AppColors.accentOrange : AppColors.primaryNavy,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            m.uniformNumber != null ? '#${m.uniformNumber}' : (m.isCoach ? '監督' : '--'),
+                                            style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text(m.displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                                if (isMe)
+                                                  const Padding(
+                                                    padding: EdgeInsets.only(left: 6),
+                                                    child: Chip(
+                                                      label: Text('自分', style: TextStyle(fontSize: 10)),
+                                                      padding: EdgeInsets.zero,
+                                                      visualDensity: VisualDensity.compact,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            Text(
+                                              m.isCoach
+                                                  ? '監督（全権限）'
+                                                  : (m.canCreateContent ? 'プレイヤー（作戦・練習作成可）' : 'プレイヤー（閲覧・動画投稿）'),
+                                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (currentTeam.isCoach && !m.isCoach) ...[
+                                        Column(
+                                          children: [
+                                            const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                                            Switch(
+                                              value: m.canCreateContent,
+                                              activeThumbColor: AppColors.accentOrange,
+                                              onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
+                                            ),
+                                          ],
+                                        ),
+                                        IconButton(
+                                          tooltip: '除名',
+                                          icon: const Icon(Icons.person_remove_outlined, color: AppColors.danger),
+                                          onPressed: () => _removeMember(currentTeam.teamId, m),
+                                        ),
+                                      ] else if (currentTeam.isCoach || isMe)
+                                        IconButton(
+                                          tooltip: '背番号設定',
+                                          icon: const Icon(Icons.tag, color: AppColors.textMuted),
+                                          onPressed: () => _editUniformNumber(currentTeam.teamId, m),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/team-setup'),
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: const Text('別のチームを作成・招待コードで追加参加する'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

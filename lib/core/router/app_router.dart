@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../features/admin/admin_console_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/team/team_settings_screen.dart';
 import '../../features/team/team_setup_screen.dart';
 
 class OrientationRouteObserver extends NavigatorObserver {
@@ -58,8 +60,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-09: オフィシャル事前設定')),
       GoRoute(path: '/official/live', name: '/official/live', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-10: オフィシャル計測（横画面固定）')),
       GoRoute(path: '/official/history', name: '/official/history', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-11: 試合スコア履歴・PDF/CSV出力')),
-      GoRoute(path: '/team/settings', name: '/team/settings', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-12: チーム設定・メンバー管理')),
-      GoRoute(path: '/admin', name: '/admin', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-13: 運営管理者コンソール')),
+      GoRoute(path: '/team/settings', name: '/team/settings', builder: (context, state) => const TeamSettingsScreen()),
+      GoRoute(path: '/admin', name: '/admin', builder: (context, state) => const AdminConsoleScreen()),
     ],
   );
 });
