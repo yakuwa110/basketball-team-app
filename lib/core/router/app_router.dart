@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/home/home_screen.dart';
+import '../../features/team/team_setup_screen.dart';
+
+class OrientationRouteObserver extends NavigatorObserver {
+  static const _landscapePaths = {'/tactics/editor', '/official/live'};
+
+  void _updateOrientation(Route<dynamic>? route) {
+    final name = route?.settings.name ?? '';
+    if (_landscapePaths.contains(name)) {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    } else {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _updateOrientation(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    _updateOrientation(previousRoute);
+  }
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: '/login',
+    observers: [OrientationRouteObserver()],
+    redirect: (context, state) {
+      final session = Supabase.instance.client.auth.currentSession;
+      final isLoggingIn = state.matchedLocation == '/login';
+
+      if (session == null && !isLoggingIn) return '/login';
+      if (session != null && isLoggingIn) {
+        final isAdmin = session.user.appMetadata['is_admin'] == true;
+        return isAdmin ? '/admin' : '/home';
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', name: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/team-setup', name: '/team-setup', builder: (context, state) => const TeamSetupScreen()),
+      GoRoute(path: '/home', name: '/home', builder: (context, state) => const HomeScreen()),
+      GoRoute(path: '/tactics', name: '/tactics', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-04: 作戦板一覧')),
+      GoRoute(path: '/tactics/editor', name: '/tactics/editor', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-05: 作戦板エディタ（横画面固定）')),
+      GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-06: 練習メニュー・スケジュール管理')),
+      GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
+      GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-09: オフィシャル事前設定')),
+      GoRoute(path: '/official/live', name: '/official/live', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-10: オフィシャル計測（横画面固定）')),
+      GoRoute(path: '/official/history', name: '/official/history', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-11: 試合スコア履歴・PDF/CSV出力')),
+      GoRoute(path: '/team/settings', name: '/team/settings', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-12: チーム設定・メンバー管理')),
+      GoRoute(path: '/admin', name: '/admin', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-13: 運営管理者コンソール')),
+    ],
+  );
+});
+
+class _PlaceholderScreen extends StatelessWidget {
+  final String title;
+  const _PlaceholderScreen({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+    );
+  }
+}
