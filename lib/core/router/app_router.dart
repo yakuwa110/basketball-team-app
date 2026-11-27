@@ -7,6 +7,10 @@ import '../../core/database/app_database.dart';
 import '../../features/admin/admin_console_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/official/official_history_screen.dart';
+import '../../features/official/official_live_screen.dart';
+import '../../features/official/official_models.dart';
+import '../../features/official/official_setup_screen.dart';
 import '../../features/practice/practice_screen.dart';
 import '../../features/tactics/tactic_editor_screen.dart';
 import '../../features/tactics/tactics_list_screen.dart';
@@ -69,9 +73,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const PracticeScreen()),
       GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
-      GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-09: オフィシャル事前設定')),
-      GoRoute(path: '/official/live', name: '/official/live', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-10: オフィシャル計測（横画面固定）')),
-      GoRoute(path: '/official/history', name: '/official/history', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-11: 試合スコア履歴・PDF/CSV出力')),
+      GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const OfficialSetupScreen()),
+      GoRoute(
+        path: '/official/live',
+        name: '/official/live',
+        builder: (context, state) => OfficialLiveScreen(initArgs: state.extra as LiveGameInitArgs?),
+      ),
+      GoRoute(path: '/official/history', name: '/official/history', builder: (context, state) => const OfficialHistoryScreen()),
       GoRoute(path: '/team/settings', name: '/team/settings', builder: (context, state) => const TeamSettingsScreen()),
       GoRoute(path: '/admin', name: '/admin', builder: (context, state) => const AdminConsoleScreen()),
     ],
