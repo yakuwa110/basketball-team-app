@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,13 +9,14 @@ import '../../core/database/app_database.dart';
 import '../../main.dart';
 import '../team/team_provider.dart';
 
-/// コート上の駒（オフェンス1〜5、ディフェンスX1〜X5、ボール）
+/// コート上の駒（オフェンス1〜5、ディフェンスX1〜X5）
 class BoardToken {
-  final String id; // 'O1'..'O5', 'D1'..'D5', 'BALL'
+  final String id; // 'O1'..'O5', 'D1'..'D5'
   final String label;
-  final String type; // 'offense' | 'defense' | 'ball'
+  final String type; // 'offense' | 'defense'
   final double x; // 0.0 〜 1.0 の正規化座標
   final double y; // 0.0 〜 1.0 の正規化座標
+  final bool visible;
 
   const BoardToken({
     required this.id,
@@ -22,15 +24,17 @@ class BoardToken {
     required this.type,
     required this.x,
     required this.y,
+    this.visible = true,
   });
 
-  BoardToken copyWith({double? x, double? y}) {
+  BoardToken copyWith({String? label, double? x, double? y, bool? visible}) {
     return BoardToken(
       id: id,
-      label: label,
+      label: label ?? this.label,
       type: type,
-      x: (x ?? this.x).clamp(0.02, 0.98),
+      x: (x ?? this.x).clamp(0.03, 0.97),
       y: (y ?? this.y).clamp(0.03, 0.97),
+      visible: visible ?? this.visible,
     );
   }
 
@@ -40,28 +44,80 @@ class BoardToken {
         'type': type,
         'x': x,
         'y': y,
+        'visible': visible,
       };
 
   factory BoardToken.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String;
+    final rawType = (json['type'] as String?) ?? 'offense';
     return BoardToken(
-      id: json['id'] as String,
-      label: (json['label'] as String?) ?? (json['id'] as String),
-      type: (json['type'] as String?) ?? 'offense',
+      id: id,
+      label: (json['label'] as String?) ?? id,
+      type: rawType,
       x: (json['x'] as num).toDouble(),
       y: (json['y'] as num).toDouble(),
+      visible: (json['visible'] as bool?) ?? true,
     );
   }
 }
 
-/// 手書きライン（パス矢印・ドリブル波線・スクリーン線）
+/// 描画ライン（パス・ドリブル・カッティング・スクリーン・フリーハンド）
 class BoardStroke {
-  final String lineType; // 'pass' | 'dribble' | 'screen'
-  final List<Offset> points; // 正規化座標のリスト
+  final String id;
+  final String lineType; // 'pass' | 'dribble' | 'cut' | 'screen' | 'freehand'
+  final String colorHex; // 'default' | 'red' | 'blue'
+  final List<Offset> points;
 
-  const BoardStroke({required this.lineType, required this.points});
+  const BoardStroke({
+    required this.id,
+    required this.lineType,
+    this.colorHex = 'default',
+    required this.points,
+  });
+
+  Color resolveColor() {
+    if (colorHex == 'red') return const Color(0xFFDC2626);
+    if (colorHex == 'blue') return const Color(0xFF2563EB);
+    switch (lineType) {
+      case 'pass':
+        return const Color(0xFF1E3A8A);
+      case 'dribble':
+        return const Color(0xFFEA580C);
+      case 'cut':
+        return const Color(0xFF111827);
+      case 'screen':
+        return const Color(0xFF0F766E);
+      case 'freehand':
+      default:
+        return const Color(0xFFDC2626);
+    }
+  }
+
+  /// 点（正規化座標）がストロークの近くにあるか判定（消しゴム用）
+  bool isNear(Offset target, {double threshold = 0.035}) {
+    if (points.isEmpty) return false;
+    for (int i = 0; i < points.length; i++) {
+      if ((points[i] - target).distance <= threshold) return true;
+      if (i < points.length - 1) {
+        final d = _distToSegment(target, points[i], points[i + 1]);
+        if (d <= threshold) return true;
+      }
+    }
+    return false;
+  }
+
+  static double _distToSegment(Offset p, Offset v, Offset w) {
+    final l2 = (v - w).distanceSquared;
+    if (l2 == 0) return (p - v).distance;
+    final t = (((p.dx - v.dx) * (w.dx - v.dx) + (p.dy - v.dy) * (w.dy - v.dy)) / l2).clamp(0.0, 1.0);
+    final proj = Offset(v.dx + t * (w.dx - v.dx), v.dy + t * (w.dy - v.dy));
+    return (p - proj).distance;
+  }
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'lineType': lineType,
+        'colorHex': colorHex,
         'points': points.map((p) => {'x': p.dx, 'y': p.dy}).toList(),
       };
 
@@ -70,7 +126,9 @@ class BoardStroke {
       return Offset((p['x'] as num).toDouble(), (p['y'] as num).toDouble());
     }).toList();
     return BoardStroke(
-      lineType: (json['lineType'] as String?) ?? 'pass',
+      id: (json['id'] as String?) ?? const Uuid().v4(),
+      lineType: (json['lineType'] as String?) ?? 'cut',
+      colorHex: (json['colorHex'] as String?) ?? 'default',
       points: pts,
     );
   }
@@ -80,25 +138,50 @@ class BoardStroke {
 class TacticKeyframe {
   final int stepIndex;
   final String note;
+  final String? ballHolderId; // ボールを保持しているオフェンスID ('O1'..'O5')
+  final Offset? freeBallPos; // パス途中など保持者不在時のボール座標
   final List<BoardToken> tokens;
   final List<BoardStroke> strokes;
 
   const TacticKeyframe({
     required this.stepIndex,
     this.note = '',
+    this.ballHolderId = 'O1',
+    this.freeBallPos,
     required this.tokens,
     this.strokes = const [],
   });
 
+  /// 現在のボール座標を取得（保持者がいればその右斜め下に自動追従）
+  Offset resolveBallPosition() {
+    if (ballHolderId != null) {
+      final holder = tokens.where((t) => t.id == ballHolderId && t.visible).firstOrNull;
+      if (holder != null) {
+        return Offset((holder.x + 0.024).clamp(0.03, 0.97), (holder.y + 0.024).clamp(0.03, 0.97));
+      }
+    }
+    if (freeBallPos != null) return freeBallPos!;
+    final firstVisible = tokens.where((t) => t.type == 'offense' && t.visible).firstOrNull;
+    if (firstVisible != null) {
+      return Offset((firstVisible.x + 0.024).clamp(0.03, 0.97), (firstVisible.y + 0.024).clamp(0.03, 0.97));
+    }
+    return const Offset(0.5, 0.5);
+  }
+
   TacticKeyframe copyWith({
     int? stepIndex,
     String? note,
+    String? ballHolderId,
+    bool clearBallHolder = false,
+    Offset? freeBallPos,
     List<BoardToken>? tokens,
     List<BoardStroke>? strokes,
   }) {
     return TacticKeyframe(
       stepIndex: stepIndex ?? this.stepIndex,
       note: note ?? this.note,
+      ballHolderId: clearBallHolder ? null : (ballHolderId ?? this.ballHolderId),
+      freeBallPos: freeBallPos ?? this.freeBallPos,
       tokens: tokens ?? this.tokens,
       strokes: strokes ?? this.strokes,
     );
@@ -107,29 +190,58 @@ class TacticKeyframe {
   Map<String, dynamic> toJson() => {
         'stepIndex': stepIndex,
         'note': note,
+        'ballHolderId': ballHolderId,
+        if (freeBallPos != null) 'freeBallPos': {'x': freeBallPos!.dx, 'y': freeBallPos!.dy},
         'tokens': tokens.map((t) => t.toJson()).toList(),
         'strokes': strokes.map((s) => s.toJson()).toList(),
       };
 
   factory TacticKeyframe.fromJson(Map<String, dynamic> json) {
+    final rawTokens = (json['tokens'] as List? ?? [])
+        .map((t) => BoardToken.fromJson(t as Map<String, dynamic>))
+        .toList();
+
+    // 旧データ（BALLトークンが独立していた形式）との後方互換マイグレーション
+    final legacyBall = rawTokens.where((t) => t.id == 'BALL').firstOrNull;
+    final playerTokens = rawTokens.where((t) => t.id != 'BALL').toList();
+
+    String? holderId = json['ballHolderId'] as String?;
+    Offset? freePos;
+    if (json['freeBallPos'] is Map) {
+      final fb = json['freeBallPos'] as Map<String, dynamic>;
+      freePos = Offset((fb['x'] as num).toDouble(), (fb['y'] as num).toDouble());
+    } else if (holderId == null && legacyBall != null) {
+      freePos = Offset(legacyBall.x, legacyBall.y);
+      // 最も近いオフェンスを初期保持者として推定
+      double bestDist = 0.08;
+      for (final p in playerTokens.where((t) => t.type == 'offense')) {
+        final d = Offset(p.x - legacyBall.x, p.y - legacyBall.y).distance;
+        if (d < bestDist) {
+          bestDist = d;
+          holderId = p.id;
+        }
+      }
+    }
+
     return TacticKeyframe(
       stepIndex: (json['stepIndex'] as num?)?.toInt() ?? 0,
       note: (json['note'] as String?) ?? '',
-      tokens: (json['tokens'] as List? ?? [])
-          .map((t) => BoardToken.fromJson(t as Map<String, dynamic>))
-          .toList(),
+      ballHolderId: holderId,
+      freeBallPos: freePos,
+      tokens: playerTokens,
       strokes: (json['strokes'] as List? ?? [])
           .map((s) => BoardStroke.fromJson(s as Map<String, dynamic>))
           .toList(),
     );
   }
 
-  /// 初期配置（5on5＋ボール）を生成（ハーフ：上エンドライン攻め / オール：右エンドライン攻め）
+  /// 初期配置（5on5・ハーフ：上エンドライン攻め / オール：右エンドライン攻め）
   static TacticKeyframe initial({String courtType = 'half'}) {
     if (courtType == 'full') {
       return const TacticKeyframe(
         stepIndex: 0,
         note: '初期配置',
+        ballHolderId: 'O1',
         tokens: [
           BoardToken(id: 'O1', label: '1', type: 'offense', x: 0.62, y: 0.50),
           BoardToken(id: 'O2', label: '2', type: 'offense', x: 0.71, y: 0.16),
@@ -141,13 +253,13 @@ class TacticKeyframe {
           BoardToken(id: 'D3', label: 'X3', type: 'defense', x: 0.75, y: 0.79),
           BoardToken(id: 'D4', label: 'X4', type: 'defense', x: 0.87, y: 0.33),
           BoardToken(id: 'D5', label: 'X5', type: 'defense', x: 0.87, y: 0.67),
-          BoardToken(id: 'BALL', label: '●', type: 'ball', x: 0.64, y: 0.53),
         ],
       );
     }
     return const TacticKeyframe(
       stepIndex: 0,
       note: '初期配置',
+      ballHolderId: 'O1',
       tokens: [
         BoardToken(id: 'O1', label: '1', type: 'offense', x: 0.50, y: 0.72),
         BoardToken(id: 'O2', label: '2', type: 'offense', x: 0.16, y: 0.54),
@@ -159,7 +271,6 @@ class TacticKeyframe {
         BoardToken(id: 'D3', label: 'X3', type: 'defense', x: 0.78, y: 0.48),
         BoardToken(id: 'D4', label: 'X4', type: 'defense', x: 0.33, y: 0.24),
         BoardToken(id: 'D5', label: 'X5', type: 'defense', x: 0.67, y: 0.24),
-        BoardToken(id: 'BALL', label: '●', type: 'ball', x: 0.53, y: 0.69),
       ],
     );
   }
@@ -171,7 +282,6 @@ final teamTacticsProvider = StreamProvider<List<LocalTactic>>((ref) {
   final team = ref.watch(currentTeamProvider);
   if (team == null) return Stream.value([]);
 
-  // バックグラウンドでSupabaseから最新を取得してローカルDBにマージ
   _pullRemoteTactics(db, team.teamId);
 
   return (db.select(db.localTactics)
@@ -193,7 +303,6 @@ Future<void> _pullRemoteTactics(AppDatabase db, String teamId) async {
       final remoteUpdated = DateTime.parse(row['updated_at'] as String);
       final local = await (db.select(db.localTactics)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-      // LWW（Last-Write-Wins）：ローカル未同期変更がなく、リモートの方が新しい場合のみ上書き
       if (local == null || (!local.isDirty && remoteUpdated.isAfter(local.updatedAt))) {
         await db.into(db.localTactics).insertOnConflictUpdate(
               LocalTacticsCompanion.insert(
@@ -213,9 +322,7 @@ Future<void> _pullRemoteTactics(AppDatabase db, String teamId) async {
             );
       }
     }
-  } catch (_) {
-    // オフライン時はローカルDBのみで動作継続
-  }
+  } catch (_) {}
 }
 
 /// 作戦の保存（ローカル即時保存 → オンライン同期）
@@ -234,7 +341,6 @@ Future<void> saveTactic({
   final now = DateTime.now().toUtc();
   final encodedFrames = jsonEncode(keyframes.map((k) => k.toJson()).toList());
 
-  // 1. ローカルSQLiteへ即座に保存
   await db.into(db.localTactics).insertOnConflictUpdate(
         LocalTacticsCompanion.insert(
           id: id,
@@ -252,7 +358,6 @@ Future<void> saveTactic({
         ),
       );
 
-  // 2. Supabase へ同期試行
   try {
     await Supabase.instance.client.from('tactics').upsert({
       'id': id,
@@ -270,9 +375,7 @@ Future<void> saveTactic({
 
     await (db.update(db.localTactics)..where((t) => t.id.equals(id)))
         .write(const LocalTacticsCompanion(isDirty: drift.Value(false)));
-  } catch (_) {
-    // オフライン時は isDirty = true のまま保持
-  }
+  } catch (_) {}
 }
 
 /// 作戦の論理削除

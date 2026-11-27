@@ -20,6 +20,15 @@ class TacticsListScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('作戦板（Tactical Board）'),
+        actions: [
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            onPressed: () => context.push('/tactics/editor?quick=1'),
+            icon: const Icon(Icons.bolt, color: AppColors.accentOrange),
+            label: const Text('ホワイトボード'),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       floatingActionButton: canEdit
           ? FloatingActionButton.extended(
@@ -47,7 +56,7 @@ class TacticsListScreen extends ConsumerWidget {
                     const SizedBox(height: 6),
                     Text(
                       canEdit
-                          ? '右下の「新規作戦を作成」から手動作成またはAI戦術生成を行えます。'
+                          ? '右下の「新規作戦を作成」または右上の「ホワイトボード」からすぐに作戦を描けます。'
                           : '監督または権限を持つメンバーが作戦を作成するとここに表示されます。',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13, color: AppColors.textMuted),

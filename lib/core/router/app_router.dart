@@ -60,7 +60,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/tactics/editor',
         name: '/tactics/editor',
-        builder: (context, state) => TacticEditorScreen(existingTactic: state.extra as LocalTactic?),
+        builder: (context, state) => TacticEditorScreen(
+          existingTactic: state.extra as LocalTactic?,
+          isQuickWhiteboard: state.uri.queryParameters['quick'] == '1',
+          readOnly: state.uri.queryParameters['readonly'] == '1',
+        ),
       ),
       GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-06: 練習メニュー・スケジュール管理')),
       GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
