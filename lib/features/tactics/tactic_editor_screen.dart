@@ -14,7 +14,20 @@ import '../team/team_settings_screen.dart';
 import 'court_painter.dart';
 import 'tactic_models.dart';
 
-/// SCR-05: 作戦板エディタ v2（ボール追従・移動自動矢印・人数スピナー・背番号割当・速度調整・AIプリセット）
+/// スクリーン発生時のスイッチ提案データ
+class _ScreenSwitchPrompt {
+  final String defenderA; // スクリーンに引っかかったDF (例: 'D1')
+  final String defenderB; // スクリーナーのマークDF (例: 'D4')
+  final String message;
+
+  const _ScreenSwitchPrompt({
+    required this.defenderA,
+    required this.defenderB,
+    required this.message,
+  });
+}
+
+/// SCR-05: 作戦板エディタ v3（曲線軌跡＆カーブ調整・DF自動追尾＆スイッチ選択・AI人数連動）
 class TacticEditorScreen extends ConsumerStatefulWidget {
   final LocalTactic? existingTactic;
   final bool isQuickWhiteboard;
@@ -41,24 +54,27 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
   int _currentFrameIdx = 0;
   // 'move' | 'pass' | 'dribble' | 'cut' | 'screen' | 'freehand' | 'eraser'
   String _toolMode = 'move';
-  String _selectedColor = 'default'; // 'default' | 'red' | 'blue'
-  bool _autoArrowOnMove = true; // コマ移動時に自動で矢印遷移を描くモード
-  bool _showGhostPrevious = false; // 前コマ残像表示トグル
-  bool _showTrailsOnPlay = true; // 再生中の軌跡線表示トグル
+  String _selectedColor = 'default';
+  bool _autoArrowOnMove = true;
+  bool _dfAutoFollow = true; // 初期状態は「自動追尾 ON」
+  bool _showGhostPrevious = false;
+  bool _showTrailsOnPlay = true;
 
   BoardStroke? _drawingStroke;
-  String? _selectedTokenId; // タップ選択中のコマ（パス送信先指定用）
-  Offset? _dragStartNorm; // コマ移動開始位置（自動矢印生成用）
-  Offset? _freeBallDragPos; // ボール単体ドラッグ中座標
+  String? _selectedTokenId;
+  Offset? _dragStartNorm;
+  Offset? _freeBallDragPos;
+  _ScreenSwitchPrompt? _switchPrompt;
 
   // アニメーション再生用
   Timer? _playTimer;
   bool _isPlaying = false;
   double _animProgress = 0.0;
-  double _playbackSpeed = 1.0; // 0.5 / 1.0 / 1.5
+  double _playbackSpeed = 1.0;
 
   bool _isSaving = false;
   bool _isGeneratingAi = false;
+  final List<Map<String, String>> _aiChatHistory = [];
 
   @override
   void initState() {
@@ -88,12 +104,160 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     super.dispose();
   }
 
-  /// オフェンス・ディフェンスの表示人数カウント
+  /// ゴール中心の正規化座標（DF自動追尾時の守備インライン計算用）
+  Offset _goalCenterNorm() {
+    if (_courtType == 'full') {
+      return const Offset(0.93, 0.50);
+    }
+    return const Offset(0.50, 0.12);
+  }
+
+  /// オフェンス位置に対するディフェンスの最適守備位置（ゴール側に半歩寄ったインライン位置）
+  Offset _computeDefenderFollowPos(Offset offensePos) {
+    final goal = _goalCenterNorm();
+    final toGoal = goal - offensePos;
+    final dist = toGoal.distance;
+    if (dist < 0.01) return offensePos;
+    final dir = toGoal / dist;
+    const guardGap = 0.075;
+    final target = offensePos + dir * guardGap;
+    return Offset(target.dx.clamp(0.04, 0.96), target.dy.clamp(0.04, 0.96));
+  }
+
+  /// オフェンス移動時に割り当てられているディフェンスを自動追尾させる
+  List<BoardToken> _applyDefenderAutoFollow(TacticKeyframe frame, List<BoardToken> tokens, String movedOffenseId) {
+    if (!_dfAutoFollow) return tokens;
+    final offense = tokens.where((t) => t.id == movedOffenseId).firstOrNull;
+    if (offense == null) return tokens;
+
+    // このオフェンスをマークしているディフェンスを探す
+    String? assignedDefId;
+    frame.defenseAssignments.forEach((defId, offId) {
+      if (offId == movedOffenseId) assignedDefId = defId;
+    });
+    if (assignedDefId == null) return tokens;
+
+    final followPos = _computeDefenderFollowPos(Offset(offense.x, offense.y));
+    return tokens.map((t) {
+      if (t.id == assignedDefId && t.visible) {
+        return t.copyWith(x: followPos.dx, y: followPos.dy);
+      }
+      return t;
+    }).toList();
+  }
+
+  /// スクリーン接触判定（移動経路またはスクリーン線が他のディフェンス進路と交差・接近したか）
+  void _detectScreenAndPromptSwitch(TacticKeyframe frame, Offset pStart, Offset pEnd, {String? moverOffenseId}) {
+    if (!_dfAutoFollow) return;
+
+    // 移動したオフェンスのマークマンを特定
+    String? moverDefId;
+    if (moverOffenseId != null) {
+      frame.defenseAssignments.forEach((defId, offId) {
+        if (offId == moverOffenseId) moverDefId = defId;
+      });
+    }
+
+    // 経路の近くに別のディフェンス（スクリーンに引っかかる対象）がいるか探索
+    BoardToken? screenedDefender;
+    double bestDist = 0.075;
+    for (final def in frame.tokens.where((t) => t.type == 'defense' && t.visible)) {
+      if (def.id == moverDefId) continue;
+      final defPos = Offset(def.x, def.y);
+      final d = BoardStroke.distToSegment(defPos, pStart, pEnd);
+      if (d < bestDist) {
+        bestDist = d;
+        screenedDefender = def;
+      }
+    }
+
+    if (screenedDefender == null) return;
+
+    // スクリーナー側のディフェンスを特定（moverDefId がなければ、スクリーン地点に最も近い別のDF）
+    BoardToken? screenerDefender;
+    if (moverDefId != null) {
+      screenerDefender = frame.tokens.where((t) => t.id == moverDefId && t.visible).firstOrNull;
+    } else {
+      double minD = 0.14;
+      for (final def in frame.tokens.where((t) => t.type == 'defense' && t.visible && t.id != screenedDefender!.id)) {
+        final d = (Offset(def.x, def.y) - pEnd).distance;
+        if (d < minD) {
+          minD = d;
+          screenerDefender = def;
+        }
+      }
+    }
+
+    if (screenerDefender != null) {
+      setState(() {
+        _switchPrompt = _ScreenSwitchPrompt(
+          defenderA: screenedDefender!.id,
+          defenderB: screenerDefender!.id,
+          message: 'スクリーン検知: ${screenedDefender.label} と ${screenerDefender.label} をスイッチしますか？',
+        );
+      });
+    }
+  }
+
+  /// スイッチ確定処理（現在のコマ以降のマーク担当を入れ替え、守備位置も即座にスナップ）
+  void _executeDefenderSwitch(_ScreenSwitchPrompt prompt) {
+    setState(() {
+      for (int i = _currentFrameIdx; i < _frames.length; i++) {
+        final f = _frames[i];
+        final newAssign = Map<String, String>.from(f.defenseAssignments);
+        final targetA = newAssign[prompt.defenderA];
+        final targetB = newAssign[prompt.defenderB];
+        if (targetA != null && targetB != null) {
+          newAssign[prompt.defenderA] = targetB;
+          newAssign[prompt.defenderB] = targetA;
+        }
+
+        // 現在のコマでは入れ替わったマーク先へ守備位置も更新
+        List<BoardToken> updatedTokens = f.tokens;
+        if (i == _currentFrameIdx) {
+          updatedTokens = f.tokens.map((t) {
+            if (t.id == prompt.defenderA && targetB != null) {
+              final off = f.tokens.firstWhere((o) => o.id == targetB);
+              final pos = _computeDefenderFollowPos(Offset(off.x, off.y));
+              return t.copyWith(x: pos.dx, y: pos.dy);
+            }
+            if (t.id == prompt.defenderB && targetA != null) {
+              final off = f.tokens.firstWhere((o) => o.id == targetA);
+              final pos = _computeDefenderFollowPos(Offset(off.x, off.y));
+              return t.copyWith(x: pos.dx, y: pos.dy);
+            }
+            return t;
+          }).toList();
+        }
+
+        _frames[i] = f.copyWith(defenseAssignments: newAssign, tokens: updatedTokens);
+      }
+      _switchPrompt = null;
+    });
+    _showSnack('ディフェンスをスイッチしました');
+  }
+
+  /// 移動開始点と終了点から自然な曲線制御点を初期生成（ラウンドカット方向へ少し膨らませる）
+  Offset _createDefaultCurveControl(Offset start, Offset end) {
+    final mid = Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2);
+    final diff = end - start;
+    final len = diff.distance;
+    if (len < 0.01) return mid;
+    // コート中心から外側へ膨らむ向きに法線ベクトルを設定
+    final perp = Offset(-diff.dy / len, diff.dx / len);
+    final courtCenter = _courtType == 'full' ? const Offset(0.75, 0.50) : const Offset(0.50, 0.42);
+    final outwardSign = ((mid + perp) - courtCenter).distance >= ((mid - perp) - courtCenter).distance ? 1.0 : -1.0;
+    final bulge = (len * 0.24).clamp(0.025, 0.09);
+    return Offset(
+      (mid.dx + perp.dx * bulge * outwardSign).clamp(0.02, 0.98),
+      (mid.dy + perp.dy * bulge * outwardSign).clamp(0.02, 0.98),
+    );
+  }
+
   int _visibleCount(String type) {
     return _frames[_currentFrameIdx].tokens.where((t) => t.type == type && t.visible).length;
   }
 
-  /// 人数スピナー変更（全コマ共通で駒の表示数を1〜5 / 0〜5で増減）
   void _updateTeamCount(String type, int delta) {
     final currentCount = _visibleCount(type);
     final minCount = type == 'offense' ? 1 : 0;
@@ -110,7 +274,6 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
           return t.copyWith(visible: visibleIds.contains(t.id));
         }).toList();
 
-        // ボール保持者が非表示になった場合は O1 に戻す
         String? holder = frame.ballHolderId;
         if (holder != null && !visibleIds.contains(holder) && type == 'offense') {
           holder = 'O1';
@@ -120,7 +283,6 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     });
   }
 
-  /// チームメンバーの実名・背番号をコマ（1〜5）へ割り当てるダイアログ
   Future<void> _openRosterAssignDialog(List<TeamMemberItem> members) async {
     final currentTokens = _frames[_currentFrameIdx].tokens.where((t) => t.type == 'offense').toList();
     final Map<String, String> labels = {for (final t in currentTokens) t.id: t.label};
@@ -146,7 +308,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
-                        SizedBox(width: 64, child: Text('PG/Pos $posNum', style: const TextStyle(fontWeight: FontWeight.bold))),
+                        SizedBox(width: 64, child: Text('Pos $posNum', style: const TextStyle(fontWeight: FontWeight.bold))),
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: labels[t.id],
@@ -200,12 +362,10 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     });
   }
 
-  /// コマタップ時のパス連携（ボール保持者を選択→別の味方コマをタップでパスライン生成＆保持切替）
   void _handleTokenTap(BoardToken tapped, bool canEdit) {
     if (!canEdit || _isPlaying) return;
     final frame = _frames[_currentFrameIdx];
 
-    // 既にボール保持者を選択中で、別の可視オフェンスをタップした場合 → パス実行
     if (_selectedTokenId != null &&
         _selectedTokenId == frame.ballHolderId &&
         tapped.type == 'offense' &&
@@ -233,7 +393,6 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     });
   }
 
-  /// 連続再生の開始／停止
   void _togglePlay() {
     if (_frames.length < 2) {
       _showSnack('連続再生するには2コマ以上のステップを追加してください');
@@ -252,6 +411,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     setState(() {
       _isPlaying = true;
       _selectedTokenId = null;
+      _switchPrompt = null;
       if (_currentFrameIdx >= _frames.length - 1) {
         _currentFrameIdx = 0;
       }
@@ -276,17 +436,16 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     });
   }
 
-  /// 1コマずつ手動ステップ送り
   void _stepFrame(int delta) {
     if (_isPlaying) return;
     final nextIdx = (_currentFrameIdx + delta).clamp(0, _frames.length - 1);
     setState(() {
       _currentFrameIdx = nextIdx;
       _selectedTokenId = null;
+      _switchPrompt = null;
     });
   }
 
-  /// 次のコマを追加（現在コマの配置を引き継ぎ、矢印ストロークはリセットして見やすく保つ）
   void _addNextFrame() {
     final current = _frames[_currentFrameIdx];
     final clonedTokens = current.tokens
@@ -297,13 +456,15 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
       note: 'ステップ ${_frames.length + 1}',
       ballHolderId: current.ballHolderId,
       freeBallPos: current.freeBallPos,
+      defenseAssignments: Map<String, String>.from(current.defenseAssignments),
       tokens: clonedTokens,
-      strokes: const [], // 新しいステップでは前ステップの線をクリアして視認性を確保
+      strokes: const [],
     );
     setState(() {
       _frames.insert(_currentFrameIdx + 1, newFrame);
       _currentFrameIdx++;
       _selectedTokenId = null;
+      _switchPrompt = null;
     });
   }
 
@@ -315,79 +476,176 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
         _currentFrameIdx = _frames.length - 1;
       }
       _selectedTokenId = null;
+      _switchPrompt = null;
     });
   }
 
-  /// AI戦術自動生成ダイアログ（自由記述＋実戦プリセットテンプレート対応）
   Future<void> _openAiGeneratorDialog() async {
+    final ofCount = _visibleCount('offense');
+    final dfCount = _visibleCount('defense');
     final promptController = TextEditingController();
-    final presets = [
+    String mode = (_frames.length > 1 || _aiChatHistory.isNotEmpty) ? 'refine' : 'create';
+
+    final createPresets = [
       'ハイピック＆ロールからコーナーのシューターへキックアウトするセットプレー',
       '対2-3ゾーンディフェンスをハイポスト経由で崩すオフェンス',
       'エンドラインからのインバウンドプレー（エレベータースクリーンで3Pシュート）',
-      '相手フルコートプレスを突破するプレスブレイクフォーメーション',
+      'ホーンズ（Horns）セットからエルボーの4番を経由したバックドアカット',
     ];
 
-    final prompt = await showDialog<String>(
+    final refinePresets = [
+      'Step 2 のスクリーンの角度をもっとゴール向きに変えて',
+      'インサイドが混んでいるので5番を逆サイドのローポストへ逃がしてスペースを空けて',
+      'ディフェンスがスイッチしてきた想定の動きに修正して',
+      '最後に逆サイドのコーナーへパスを出して3Pシュートを打つステップを追加して',
+    ];
+
+    final result = await showDialog<Map<String, String>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome, color: AppColors.accentOrange),
-            SizedBox(width: 8),
-            Text('AI 戦術自動生成'),
-          ],
-        ),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final presets = mode == 'refine' ? refinePresets : createPresets;
+          return AlertDialog(
+            title: Row(
               children: [
-                const Text(
-                  '作りたい戦術を入力するか、下のシチュエーションテンプレートを選択してください。',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: presets.map((p) {
-                    return ActionChip(
-                      label: Text(p, style: const TextStyle(fontSize: 11)),
-                      onPressed: () => promptController.text = p,
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: promptController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: '戦術の内容やディフェンス対策を入力...',
+                const Icon(Icons.auto_awesome, color: AppColors.accentOrange),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('AI 戦術生成＆対話ブラッシュアップ', style: TextStyle(fontSize: 16))),
+                if (_aiChatHistory.isNotEmpty)
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _aiChatHistory.clear());
+                      setDialogState(() {});
+                    },
+                    child: const Text('履歴クリア', style: TextStyle(fontSize: 11)),
                   ),
-                ),
               ],
             ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
-          ElevatedButton.icon(
-            onPressed: () {
-              if (promptController.text.trim().isNotEmpty) {
-                Navigator.pop(ctx, promptController.text.trim());
-              }
-            },
-            icon: const Icon(Icons.auto_awesome, size: 18),
-            label: const Text('AIで生成する'),
-          ),
-        ],
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: 'refine',
+                          icon: Icon(Icons.chat_bubble_outline, size: 16),
+                          label: Text('現在の盤面を対話修正', style: TextStyle(fontSize: 12)),
+                        ),
+                        ButtonSegment(
+                          value: 'create',
+                          icon: Icon(Icons.add_circle_outline, size: 16),
+                          label: Text('ゼロから新規作成', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                      selected: {mode},
+                      onSelectionChanged: (s) => setDialogState(() => mode = s.first),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryNavy.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        mode == 'refine'
+                            ? '現在の盤面（${_frames.length}ステップ / ${ofCount}on$dfCount）を引き継いでAIと壁打ち修正します'
+                            : '設定条件（${ofCount}on$dfCount / ${_courtType == "full" ? "フルコート" : "ハーフコート"}）で新規戦術を構築します',
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
+                      ),
+                    ),
+                    if (_aiChatHistory.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 150),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: _aiChatHistory.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final msg = _aiChatHistory[idx];
+                            final isUser = msg['role'] == 'user';
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  isUser ? Icons.person : Icons.auto_awesome,
+                                  size: 14,
+                                  color: isUser ? AppColors.primaryNavy : AppColors.accentOrange,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    msg['text'] ?? '',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: isUser ? FontWeight.bold : FontWeight.normal,
+                                      color: AppColors.textDark,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: presets.map((p) {
+                        return ActionChip(
+                          label: Text(p, style: const TextStyle(fontSize: 11)),
+                          onPressed: () => promptController.text = p,
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: promptController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: mode == 'refine'
+                            ? '例: Step 2で4番のスクリーン位置をもっと高くして、3番をコーナーへ開かせて...'
+                            : '作りたい戦術の内容やディフェンス対策を入力...',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
+              ElevatedButton.icon(
+                onPressed: () {
+                  if (promptController.text.trim().isNotEmpty) {
+                    Navigator.pop(ctx, {'prompt': promptController.text.trim(), 'mode': mode});
+                  }
+                },
+                icon: Icon(mode == 'refine' ? Icons.send : Icons.auto_awesome, size: 17),
+                label: Text(mode == 'refine' ? '指示を送って盤面を更新' : 'AIで新規生成'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
-    if (prompt == null) return;
+    if (result == null) return;
+    final prompt = result['prompt']!;
+    final selectedMode = result['mode']!;
     final team = ref.read(currentTeamProvider);
     if (team == null) return;
 
@@ -399,6 +657,14 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
           'team_id': team.teamId,
           'prompt': prompt,
           'court_type': _courtType,
+          'offense_count': ofCount,
+          'defense_count': dfCount,
+          'mode': selectedMode,
+          if (selectedMode == 'refine')
+            'current_keyframes': _frames.map((f) => f.toJson()).toList(),
+          'chat_history': _aiChatHistory.length > 6
+              ? _aiChatHistory.sublist(_aiChatHistory.length - 6)
+              : _aiChatHistory,
         },
       );
 
@@ -409,16 +675,24 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
 
       final generatedFramesRaw = (data['keyframes'] as List? ?? []);
       if (generatedFramesRaw.isNotEmpty) {
+        final coachReply = (data['coach_reply'] as String?) ?? '盤面を更新しました。';
         setState(() {
-          _titleController.text = (data['title'] as String?) ?? 'AI生成戦術';
-          _descController.text = (data['description'] as String?) ?? '';
+          if (selectedMode == 'create') {
+            _aiChatHistory.clear();
+          }
+          _aiChatHistory.add({'role': 'user', 'text': prompt});
+          _aiChatHistory.add({'role': 'ai', 'text': coachReply});
+
+          _titleController.text = (data['title'] as String?) ?? _titleController.text;
+          _descController.text = (data['description'] as String?) ?? _descController.text;
           _aiProvider = (data['ai_provider'] as String?) ?? 'gemini';
           _frames = generatedFramesRaw
               .map((e) => TacticKeyframe.fromJson(e as Map<String, dynamic>))
               .toList();
           _currentFrameIdx = 0;
+          _switchPrompt = null;
         });
-        _showSnack('AI戦術を生成しました！内容を確認して「保存」を押してください。');
+        _showSnack('AIコーチ: $coachReply');
       }
     } catch (e) {
       _showSnack('AI戦術生成に失敗しました: $e', isError: true);
@@ -465,7 +739,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     );
   }
 
-  /// 再生中の駒座標補間計算
+  /// 再生中の駒座標補間計算（曲線矢印が設定されている場合はベジェ曲線に沿って移動）
   List<BoardToken> _getInterpolatedTokens() {
     final current = _frames[_currentFrameIdx];
     if (!_isPlaying || _currentFrameIdx >= _frames.length - 1) {
@@ -474,13 +748,22 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     final next = _frames[_currentFrameIdx + 1];
     return current.tokens.map((t1) {
       final t2 = next.tokens.firstWhere((t) => t.id == t1.id, orElse: () => t1);
+      final curveStroke = current.strokes.where((s) => s.linkedTokenId == t1.id && s.controlPoint != null).firstOrNull;
+      if (curveStroke != null) {
+        final pos = BoardStroke.evaluateQuadraticBezier(
+          Offset(t1.x, t1.y),
+          curveStroke.controlPoint!,
+          Offset(t2.x, t2.y),
+          _animProgress,
+        );
+        return t1.copyWith(x: pos.dx, y: pos.dy);
+      }
       final ix = t1.x + (t2.x - t1.x) * _animProgress;
       final iy = t1.y + (t2.y - t1.y) * _animProgress;
       return t1.copyWith(x: ix, y: iy);
     }).toList();
   }
 
-  /// 再生中のボール座標補間計算
   Offset _getInterpolatedBallPos() {
     if (_freeBallDragPos != null) return _freeBallDragPos!;
     final current = _frames[_currentFrameIdx];
@@ -575,6 +858,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                     _frames = [TacticKeyframe.initial(courtType: _courtType)];
                     _currentFrameIdx = 0;
                     _selectedTokenId = null;
+                    _switchPrompt = null;
                   });
                 },
               ),
@@ -598,7 +882,6 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                       selected: _toolMode == 'move',
                       onTap: () => setState(() => _toolMode = 'move'),
                     ),
-                    // 移動時の自動矢印遷移トグル
                     InkWell(
                       onTap: () => setState(() => _autoArrowOnMove = !_autoArrowOnMove),
                       child: Padding(
@@ -606,12 +889,12 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                         child: Column(
                           children: [
                             Icon(
-                              _autoArrowOnMove ? Icons.trending_flat : Icons.do_not_disturb_on_outlined,
+                              _autoArrowOnMove ? Icons.gesture : Icons.do_not_disturb_on_outlined,
                               size: 16,
                               color: _autoArrowOnMove ? AppColors.success : AppColors.textMuted,
                             ),
                             Text(
-                              _autoArrowOnMove ? '自動矢印ON' : '矢印なし',
+                              _autoArrowOnMove ? '曲線矢印ON' : '矢印なし',
                               style: TextStyle(fontSize: 8.5, color: _autoArrowOnMove ? AppColors.success : AppColors.textMuted),
                             ),
                           ],
@@ -626,7 +909,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                       onTap: () => setState(() => _toolMode = 'pass'),
                     ),
                     _ToolBtn(
-                      icon: Icons.gesture,
+                      icon: Icons.waves,
                       label: 'ドリブル',
                       selected: _toolMode == 'dribble',
                       onTap: () => setState(() => _toolMode = 'dribble'),
@@ -656,7 +939,6 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                       onTap: () => setState(() => _toolMode = 'eraser'),
                     ),
                     const Divider(height: 8),
-                    // カラー選択（標準・赤・青）
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -701,6 +983,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                           _frames = [TacticKeyframe.initial(courtType: _courtType)];
                           _currentFrameIdx = 0;
                           _selectedTokenId = null;
+                          _switchPrompt = null;
                         });
                       },
                     ),
@@ -709,278 +992,405 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
               ),
             ),
 
-          // 中央：バスケットボールコート Canvas（オール: 1800x1000 / ハーフ: 15x14）＋ドラッグ可能な駒＆ボール
+          // 中央：バスケットボールコート Canvas＋ドラッグ可能な駒・カーブハンドル・スイッチ確認バー
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: _courtType == 'full' ? (1800.0 / 1000.0) : (15.0 / 14.0),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final w = constraints.maxWidth;
-                      final h = constraints.maxHeight;
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: _courtType == 'full' ? (1800.0 / 1000.0) : (15.0 / 14.0),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final w = constraints.maxWidth;
+                          final h = constraints.maxHeight;
 
-                      return GestureDetector(
-                        onTapDown: (!canEdit || _toolMode != 'eraser' || _isPlaying)
-                            ? null
-                            : (details) {
-                                final tapNorm = Offset(details.localPosition.dx / w, details.localPosition.dy / h);
-                                final idx = currentFrame.strokes.lastIndexWhere((s) => s.isNear(tapNorm));
-                                if (idx != -1) {
-                                  setState(() {
-                                    final updated = List<BoardStroke>.from(currentFrame.strokes)..removeAt(idx);
-                                    _frames[_currentFrameIdx] = currentFrame.copyWith(strokes: updated);
-                                  });
-                                }
-                              },
-                        onPanStart: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
-                            ? null
-                            : (details) {
-                                final norm = Offset(
-                                  (details.localPosition.dx / w).clamp(0.0, 1.0),
-                                  (details.localPosition.dy / h).clamp(0.0, 1.0),
-                                );
-                                setState(() {
-                                  _drawingStroke = BoardStroke(
-                                    id: const Uuid().v4(),
-                                    lineType: _toolMode,
-                                    colorHex: _selectedColor,
-                                    points: [norm],
-                                  );
-                                });
-                              },
-                        onPanUpdate: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
-                            ? null
-                            : (details) {
-                                if (_drawingStroke == null) return;
-                                final norm = Offset(
-                                  (details.localPosition.dx / w).clamp(0.0, 1.0),
-                                  (details.localPosition.dy / h).clamp(0.0, 1.0),
-                                );
-                                setState(() {
-                                  _drawingStroke = BoardStroke(
-                                    id: _drawingStroke!.id,
-                                    lineType: _drawingStroke!.lineType,
-                                    colorHex: _drawingStroke!.colorHex,
-                                    points: [..._drawingStroke!.points, norm],
-                                  );
-                                });
-                              },
-                        onPanEnd: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
-                            ? null
-                            : (_) {
-                                if (_drawingStroke != null && _drawingStroke!.points.length >= 2) {
-                                  setState(() {
-                                    final updatedStrokes = [...currentFrame.strokes, _drawingStroke!];
-                                    _frames[_currentFrameIdx] = currentFrame.copyWith(strokes: updatedStrokes);
-                                    _drawingStroke = null;
-                                  });
-                                } else {
-                                  setState(() => _drawingStroke = null);
-                                }
-                              },
-                        child: Stack(
-                          children: [
-                            CustomPaint(
-                              size: Size(w, h),
-                              painter: BasketballCourtPainter(
-                                courtType: _courtType,
-                                strokes: currentFrame.strokes,
-                                activeStroke: _drawingStroke,
-                                showStrokes: !_isPlaying || _showTrailsOnPlay,
-                              ),
-                            ),
+                          return GestureDetector(
+                            onTapDown: (!canEdit || _toolMode != 'eraser' || _isPlaying)
+                                ? null
+                                : (details) {
+                                    final tapNorm = Offset(details.localPosition.dx / w, details.localPosition.dy / h);
+                                    final idx = currentFrame.strokes.lastIndexWhere((s) => s.isNear(tapNorm));
+                                    if (idx != -1) {
+                                      setState(() {
+                                        final updated = List<BoardStroke>.from(currentFrame.strokes)..removeAt(idx);
+                                        _frames[_currentFrameIdx] = currentFrame.copyWith(strokes: updated);
+                                      });
+                                    }
+                                  },
+                            onPanStart: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
+                                ? null
+                                : (details) {
+                                    final norm = Offset(
+                                      (details.localPosition.dx / w).clamp(0.0, 1.0),
+                                      (details.localPosition.dy / h).clamp(0.0, 1.0),
+                                    );
+                                    setState(() {
+                                      _drawingStroke = BoardStroke(
+                                        id: const Uuid().v4(),
+                                        lineType: _toolMode,
+                                        colorHex: _selectedColor,
+                                        points: [norm],
+                                      );
+                                    });
+                                  },
+                            onPanUpdate: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
+                                ? null
+                                : (details) {
+                                    if (_drawingStroke == null) return;
+                                    final norm = Offset(
+                                      (details.localPosition.dx / w).clamp(0.0, 1.0),
+                                      (details.localPosition.dy / h).clamp(0.0, 1.0),
+                                    );
+                                    setState(() {
+                                      _drawingStroke = BoardStroke(
+                                        id: _drawingStroke!.id,
+                                        lineType: _drawingStroke!.lineType,
+                                        colorHex: _drawingStroke!.colorHex,
+                                        points: [..._drawingStroke!.points, norm],
+                                      );
+                                    });
+                                  },
+                            onPanEnd: (!canEdit || _toolMode == 'move' || _toolMode == 'eraser' || _isPlaying)
+                                ? null
+                                : (_) {
+                                    if (_drawingStroke != null && _drawingStroke!.points.length >= 2) {
+                                      final finished = _drawingStroke!;
+                                      setState(() {
+                                        final updatedStrokes = [...currentFrame.strokes, finished];
+                                        _frames[_currentFrameIdx] = currentFrame.copyWith(strokes: updatedStrokes);
+                                        _drawingStroke = null;
+                                      });
+                                      // スクリーン線を引いた場合もスイッチ検知
+                                      if (finished.lineType == 'screen') {
+                                        _detectScreenAndPromptSwitch(
+                                          _frames[_currentFrameIdx],
+                                          finished.points.first,
+                                          finished.points.last,
+                                        );
+                                      }
+                                    } else {
+                                      setState(() => _drawingStroke = null);
+                                    }
+                                  },
+                            child: Stack(
+                              children: [
+                                CustomPaint(
+                                  size: Size(w, h),
+                                  painter: BasketballCourtPainter(
+                                    courtType: _courtType,
+                                    strokes: currentFrame.strokes,
+                                    activeStroke: _drawingStroke,
+                                    showStrokes: !_isPlaying || _showTrailsOnPlay,
+                                  ),
+                                ),
 
-                            // 1コマ前の残像（ゴースト表示）
-                            if (prevFrame != null)
-                              ...prevFrame.tokens.where((t) => t.visible).map((ghost) {
-                                const size = 32.0;
-                                return Positioned(
-                                  left: ghost.x * w - size / 2,
-                                  top: ghost.y * h - size / 2,
-                                  child: IgnorePointer(
-                                    child: Opacity(
-                                      opacity: 0.30,
+                                // 1コマ前の残像（ゴースト表示）
+                                if (prevFrame != null)
+                                  ...prevFrame.tokens.where((t) => t.visible).map((ghost) {
+                                    const size = 32.0;
+                                    return Positioned(
+                                      left: ghost.x * w - size / 2,
+                                      top: ghost.y * h - size / 2,
+                                      child: IgnorePointer(
+                                        child: Opacity(
+                                          opacity: 0.30,
+                                          child: Container(
+                                            width: size,
+                                            height: size,
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: ghost.type == 'offense' ? AppColors.accentOrange : AppColors.primaryNavy,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white, width: 1.5),
+                                            ),
+                                            child: Text(ghost.label, style: const TextStyle(color: Colors.white, fontSize: 11)),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+
+                                // 曲線矢印のカーブ調整ハンドル（編集時のみ表示・ドラッグで曲率変更）
+                                if (canEdit && !_isPlaying)
+                                  ...currentFrame.strokes.map((stroke) {
+                                    final handlePos = stroke.resolveHandlePosition();
+                                    if (handlePos == null) return const SizedBox.shrink();
+                                    return Positioned(
+                                      left: handlePos.dx * w - 9,
+                                      top: handlePos.dy * h - 9,
+                                      child: GestureDetector(
+                                        onPanUpdate: (details) {
+                                          final nextPeak = Offset(
+                                            (handlePos.dx + details.delta.dx / w).clamp(0.02, 0.98),
+                                            (handlePos.dy + details.delta.dy / h).clamp(0.02, 0.98),
+                                          );
+                                          final newCtrl = BoardStroke.controlPointFromPeak(
+                                            stroke.points.first,
+                                            nextPeak,
+                                            stroke.points.last,
+                                          );
+                                          setState(() {
+                                            final updatedStrokes = currentFrame.strokes.map((s) {
+                                              if (s.id != stroke.id) return s;
+                                              return s.copyWith(controlPoint: newCtrl);
+                                            }).toList();
+                                            _frames[_currentFrameIdx] = currentFrame.copyWith(strokes: updatedStrokes);
+                                          });
+                                        },
+                                        child: Tooltip(
+                                          message: 'ドラッグで曲線の膨らみを調整',
+                                          child: Container(
+                                            width: 18,
+                                            height: 18,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFACC15),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: AppColors.primaryNavy, width: 1.8),
+                                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
+                                            ),
+                                            child: const Icon(Icons.open_with, size: 10, color: AppColors.primaryNavy),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+
+                                // 駒（オフェンス・ディフェンス）配置
+                                ...displayTokens.where((t) => t.visible).map((token) {
+                                  final tokenSize = isCompactWidth ? 30.0 : 35.0;
+                                  final isSelected = _selectedTokenId == token.id;
+                                  final isBallHolder = currentFrame.ballHolderId == token.id;
+                                  final color = token.type == 'offense' ? AppColors.accentOrange : AppColors.primaryNavy;
+
+                                  return Positioned(
+                                    left: token.x * w - tokenSize / 2,
+                                    top: token.y * h - tokenSize / 2,
+                                    child: GestureDetector(
+                                      onTap: () => _handleTokenTap(token, canEdit),
+                                      onPanStart: (!canEdit || _toolMode != 'move' || _isPlaying)
+                                          ? null
+                                          : (_) {
+                                              _dragStartNorm = Offset(token.x, token.y);
+                                              setState(() => _selectedTokenId = token.id);
+                                            },
+                                      onPanUpdate: (!canEdit || _toolMode != 'move' || _isPlaying)
+                                          ? null
+                                          : (details) {
+                                              setState(() {
+                                                var updatedTokens = currentFrame.tokens.map((t) {
+                                                  if (t.id != token.id) return t;
+                                                  return t.copyWith(
+                                                    x: t.x + details.delta.dx / w,
+                                                    y: t.y + details.delta.dy / h,
+                                                  );
+                                                }).toList();
+
+                                                // オフェンス移動時は担当ディフェンスを自動追尾
+                                                if (token.type == 'offense') {
+                                                  updatedTokens = _applyDefenderAutoFollow(
+                                                    currentFrame,
+                                                    updatedTokens,
+                                                    token.id,
+                                                  );
+                                                }
+                                                _frames[_currentFrameIdx] = currentFrame.copyWith(tokens: updatedTokens);
+                                              });
+                                            },
+                                      onPanEnd: (!canEdit || _toolMode != 'move' || _isPlaying)
+                                          ? null
+                                          : (_) {
+                                              if (_dragStartNorm != null) {
+                                                final movedToken = _frames[_currentFrameIdx]
+                                                    .tokens
+                                                    .firstWhere((t) => t.id == token.id);
+                                                final endNorm = Offset(movedToken.x, movedToken.y);
+                                                if ((endNorm - _dragStartNorm!).distance > 0.03) {
+                                                  // オフェンス移動時は曲線矢印を自動生成（DF手動調整時は矢印を描かない）
+                                                  if (_autoArrowOnMove && token.type == 'offense') {
+                                                    final lineKind = isBallHolder ? 'dribble' : 'cut';
+                                                    final autoStroke = BoardStroke(
+                                                      id: const Uuid().v4(),
+                                                      lineType: lineKind,
+                                                      colorHex: _selectedColor,
+                                                      points: [_dragStartNorm!, endNorm],
+                                                      controlPoint: _createDefaultCurveControl(_dragStartNorm!, endNorm),
+                                                      linkedTokenId: token.id,
+                                                    );
+                                                    setState(() {
+                                                      _frames[_currentFrameIdx] = _frames[_currentFrameIdx].copyWith(
+                                                        strokes: [..._frames[_currentFrameIdx].strokes, autoStroke],
+                                                      );
+                                                    });
+                                                  }
+
+                                                  // オフェンス移動が他のDF進路（スクリーン）と交差したかチェック
+                                                  if (token.type == 'offense') {
+                                                    _detectScreenAndPromptSwitch(
+                                                      _frames[_currentFrameIdx],
+                                                      _dragStartNorm!,
+                                                      endNorm,
+                                                      moverOffenseId: token.id,
+                                                    );
+                                                  }
+                                                }
+                                              }
+                                              _dragStartNorm = null;
+                                            },
                                       child: Container(
-                                        width: size,
-                                        height: size,
+                                        width: tokenSize,
+                                        height: tokenSize,
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(
-                                          color: ghost.type == 'offense' ? AppColors.accentOrange : AppColors.primaryNavy,
+                                          color: color,
                                           shape: BoxShape.circle,
-                                          border: Border.all(color: Colors.white, width: 1.5),
+                                          border: Border.all(
+                                            color: isSelected ? const Color(0xFFFACC15) : Colors.white,
+                                            width: isSelected ? 3.2 : 2.0,
+                                          ),
+                                          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(0, 2))],
                                         ),
-                                        child: Text(ghost.label, style: const TextStyle(color: Colors.white, fontSize: 11)),
+                                        child: Text(
+                                          token.label,
+                                          style: AppTheme.tabularNumber(fontSize: token.label.length >= 3 ? 10.5 : 13, color: Colors.white),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }),
+                                  );
+                                }),
 
-                            // 駒（オフェンス・ディフェンス）配置
-                            ...displayTokens.where((t) => t.visible).map((token) {
-                              final tokenSize = isCompactWidth ? 30.0 : 35.0;
-                              final isSelected = _selectedTokenId == token.id;
-                              final isBallHolder = currentFrame.ballHolderId == token.id;
-                              final color = token.type == 'offense' ? AppColors.accentOrange : AppColors.primaryNavy;
-
-                              return Positioned(
-                                left: token.x * w - tokenSize / 2,
-                                top: token.y * h - tokenSize / 2,
-                                child: GestureDetector(
-                                  onTap: () => _handleTokenTap(token, canEdit),
-                                  onPanStart: (!canEdit || _toolMode != 'move' || _isPlaying)
-                                      ? null
-                                      : (_) {
-                                          _dragStartNorm = Offset(token.x, token.y);
-                                          setState(() => _selectedTokenId = token.id);
-                                        },
-                                  onPanUpdate: (!canEdit || _toolMode != 'move' || _isPlaying)
-                                      ? null
-                                      : (details) {
-                                          setState(() {
-                                            final updatedTokens = currentFrame.tokens.map((t) {
-                                              if (t.id != token.id) return t;
-                                              return t.copyWith(
-                                                x: t.x + details.delta.dx / w,
-                                                y: t.y + details.delta.dy / h,
+                                // バスケットボール（保持者に自動追従／単体ドラッグでパス）
+                                Positioned(
+                                  left: ballPos.dx * w - 12,
+                                  top: ballPos.dy * h - 12,
+                                  child: GestureDetector(
+                                    onPanStart: (!canEdit || _isPlaying)
+                                        ? null
+                                        : (_) {
+                                            setState(() => _freeBallDragPos = ballPos);
+                                          },
+                                    onPanUpdate: (!canEdit || _isPlaying)
+                                        ? null
+                                        : (details) {
+                                            if (_freeBallDragPos == null) return;
+                                            setState(() {
+                                              _freeBallDragPos = Offset(
+                                                (_freeBallDragPos!.dx + details.delta.dx / w).clamp(0.02, 0.98),
+                                                (_freeBallDragPos!.dy + details.delta.dy / h).clamp(0.02, 0.98),
                                               );
-                                            }).toList();
-                                            _frames[_currentFrameIdx] = currentFrame.copyWith(tokens: updatedTokens);
-                                          });
-                                        },
-                                  onPanEnd: (!canEdit || _toolMode != 'move' || _isPlaying)
-                                      ? null
-                                      : (_) {
-                                          // 移動開始点から一定距離以上動いた場合、自動矢印遷移を描画
-                                          if (_autoArrowOnMove && _dragStartNorm != null) {
-                                            final movedToken = _frames[_currentFrameIdx]
-                                                .tokens
-                                                .firstWhere((t) => t.id == token.id);
-                                            final endNorm = Offset(movedToken.x, movedToken.y);
-                                            if ((endNorm - _dragStartNorm!).distance > 0.03) {
-                                              final lineKind = isBallHolder ? 'dribble' : 'cut';
-                                              final autoStroke = BoardStroke(
+                                            });
+                                          },
+                                    onPanEnd: (!canEdit || _isPlaying)
+                                        ? null
+                                        : (_) {
+                                            if (_freeBallDragPos == null) return;
+                                            final dropPos = _freeBallDragPos!;
+                                            BoardToken? receiver;
+                                            double minDist = 0.08;
+                                            for (final t in currentFrame.tokens.where((t) => t.type == 'offense' && t.visible)) {
+                                              final d = (Offset(t.x, t.y) - dropPos).distance;
+                                              if (d < minDist) {
+                                                minDist = d;
+                                                receiver = t;
+                                              }
+                                            }
+
+                                            final startBall = currentFrame.resolveBallPosition();
+                                            if (receiver != null && receiver.id != currentFrame.ballHolderId) {
+                                              final passStroke = BoardStroke(
                                                 id: const Uuid().v4(),
-                                                lineType: lineKind,
+                                                lineType: 'pass',
                                                 colorHex: _selectedColor,
-                                                points: [_dragStartNorm!, endNorm],
+                                                points: [startBall, Offset(receiver.x, receiver.y)],
                                               );
                                               setState(() {
-                                                _frames[_currentFrameIdx] = _frames[_currentFrameIdx].copyWith(
-                                                  strokes: [..._frames[_currentFrameIdx].strokes, autoStroke],
+                                                _frames[_currentFrameIdx] = currentFrame.copyWith(
+                                                  ballHolderId: receiver!.id,
+                                                  strokes: [...currentFrame.strokes, passStroke],
                                                 );
+                                                _freeBallDragPos = null;
                                               });
+                                              _showSnack('${receiver.label} へパス');
+                                            } else {
+                                              setState(() => _freeBallDragPos = null);
                                             }
-                                          }
-                                          _dragStartNorm = null;
-                                        },
-                                  child: Container(
-                                    width: tokenSize,
-                                    height: tokenSize,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: color,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isSelected ? const Color(0xFFFACC15) : Colors.white,
-                                        width: isSelected ? 3.2 : 2.0,
+                                          },
+                                    child: Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF9A3412),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 1.8),
+                                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 3)],
                                       ),
-                                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(0, 2))],
-                                    ),
-                                    child: Text(
-                                      token.label,
-                                      style: AppTheme.tabularNumber(fontSize: token.label.length >= 3 ? 10.5 : 13, color: Colors.white),
+                                      child: const Icon(Icons.sports_basketball, size: 15, color: Colors.white),
                                     ),
                                   ),
                                 ),
-                              );
-                            }),
-
-                            // バスケットボール（保持者に自動追従／単体ドラッグで別プレイヤーへパス）
-                            Positioned(
-                              left: ballPos.dx * w - 12,
-                              top: ballPos.dy * h - 12,
-                              child: GestureDetector(
-                                onPanStart: (!canEdit || _isPlaying)
-                                    ? null
-                                    : (_) {
-                                        setState(() => _freeBallDragPos = ballPos);
-                                      },
-                                onPanUpdate: (!canEdit || _isPlaying)
-                                    ? null
-                                    : (details) {
-                                        if (_freeBallDragPos == null) return;
-                                        setState(() {
-                                          _freeBallDragPos = Offset(
-                                            (_freeBallDragPos!.dx + details.delta.dx / w).clamp(0.02, 0.98),
-                                            (_freeBallDragPos!.dy + details.delta.dy / h).clamp(0.02, 0.98),
-                                          );
-                                        });
-                                      },
-                                onPanEnd: (!canEdit || _isPlaying)
-                                    ? null
-                                    : (_) {
-                                        if (_freeBallDragPos == null) return;
-                                        final dropPos = _freeBallDragPos!;
-                                        // ドロップ地点に最も近いオフェンスコマを探索
-                                        BoardToken? receiver;
-                                        double minDist = 0.08;
-                                        for (final t in currentFrame.tokens.where((t) => t.type == 'offense' && t.visible)) {
-                                          final d = (Offset(t.x, t.y) - dropPos).distance;
-                                          if (d < minDist) {
-                                            minDist = d;
-                                            receiver = t;
-                                          }
-                                        }
-
-                                        final startBall = currentFrame.resolveBallPosition();
-                                        if (receiver != null && receiver.id != currentFrame.ballHolderId) {
-                                          final passStroke = BoardStroke(
-                                            id: const Uuid().v4(),
-                                            lineType: 'pass',
-                                            colorHex: _selectedColor,
-                                            points: [startBall, Offset(receiver.x, receiver.y)],
-                                          );
-                                          setState(() {
-                                            _frames[_currentFrameIdx] = currentFrame.copyWith(
-                                              ballHolderId: receiver!.id,
-                                              strokes: [...currentFrame.strokes, passStroke],
-                                            );
-                                            _freeBallDragPos = null;
-                                          });
-                                          _showSnack('${receiver.label} へパス');
-                                        } else {
-                                          setState(() => _freeBallDragPos = null);
-                                        }
-                                      },
-                                child: Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF9A3412),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 1.8),
-                                    boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 3)],
-                                  ),
-                                  child: const Icon(Icons.sports_basketball, size: 15, color: Colors.white),
-                                ),
-                              ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    },
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
-              ),
+
+                // スクリーン検知時のスイッチ選択フローティングバー
+                if (_switchPrompt != null && canEdit)
+                  Positioned(
+                    top: 14,
+                    left: 16,
+                    right: 16,
+                    child: Center(
+                      child: Material(
+                        elevation: 6,
+                        borderRadius: BorderRadius.circular(10),
+                        color: AppColors.primaryNavy,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            children: [
+                              const Icon(Icons.swap_horiz, color: AppColors.accentOrange, size: 20),
+                              Text(
+                                _switchPrompt!.message,
+                                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.accentOrange,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () => _executeDefenderSwitch(_switchPrompt!),
+                                child: const Text('スイッチする', style: TextStyle(fontSize: 11.5)),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white70,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () => setState(() => _switchPrompt = null),
+                                child: const Text('しない（追走）', style: TextStyle(fontSize: 11.5)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
 
-          // 右側：再生コントロール・人数スピナー・コマ送りタイムライン・解説パネル
+          // 右側：再生コントロール・DF追尾トグル・人数スピナー・ステップ管理・解説パネル
           Container(
-            width: isCompactWidth ? 210 : 250,
+            width: isCompactWidth ? 215 : 254,
             color: AppColors.cardLight,
             padding: const EdgeInsets.all(10),
             child: Column(
@@ -1016,8 +1426,8 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                   ],
                 ),
 
-                // 再生速度（0.5x / 1.0x / 1.5x）
                 const SizedBox(height: 6),
+                // 再生速度（0.5x / 1.0x / 1.5x）
                 SegmentedButton<double>(
                   showSelectedIcon: false,
                   style: ButtonStyle(
@@ -1032,8 +1442,9 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                   selected: {_playbackSpeed},
                   onSelectionChanged: (s) => setState(() => _playbackSpeed = s.first),
                 ),
+
                 const SizedBox(height: 6),
-                // 軌跡・残像表示トグル（2段目に配置して横幅オーバーフローを防止）
+                // 軌跡・残像表示トグル
                 Row(
                   children: [
                     Expanded(
@@ -1064,7 +1475,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                   ],
                 ),
 
-                // 2. コマ人数スピナー（1on1〜5on5切替）
+                // 2. コマ人数スピナー＆「DF自動追尾 ON/OFF」トグルボタン
                 if (canEdit) ...[
                   const Divider(height: 12),
                   Row(
@@ -1085,6 +1496,26 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                         onInc: () => _updateTeamCount('defense', 1),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      backgroundColor: _dfAutoFollow ? AppColors.primaryNavy.withValues(alpha: 0.08) : Colors.transparent,
+                      foregroundColor: _dfAutoFollow ? AppColors.primaryNavy : AppColors.textMuted,
+                      side: BorderSide(color: _dfAutoFollow ? AppColors.primaryNavy : AppColors.border),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _dfAutoFollow = !_dfAutoFollow;
+                        if (!_dfAutoFollow) _switchPrompt = null;
+                      });
+                    },
+                    icon: Icon(_dfAutoFollow ? Icons.shield : Icons.shield_outlined, size: 16),
+                    label: Text(
+                      _dfAutoFollow ? 'DF自動追尾: ON' : 'DF自動追尾: OFF（自由配置）',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
 
@@ -1131,6 +1562,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                             : (_) => setState(() {
                                   _currentFrameIdx = idx;
                                   _selectedTokenId = null;
+                                  _switchPrompt = null;
                                 }),
                       );
                     },

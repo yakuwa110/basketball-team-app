@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,19 +60,66 @@ class BoardToken {
   }
 }
 
-/// 描画ライン（パス・ドリブル・カッティング・スクリーン・フリーハンド）
+/// 描画ライン（パス・ドリブル・カッティング・スクリーン・フリーハンド + 曲線制御点対応）
 class BoardStroke {
   final String id;
   final String lineType; // 'pass' | 'dribble' | 'cut' | 'screen' | 'freehand'
   final String colorHex; // 'default' | 'red' | 'blue'
   final List<Offset> points;
+  final Offset? controlPoint; // 2点間ベジェ曲線の制御点（ラウンドカット・フレア用）
+  final String? linkedTokenId; // 自動生成矢印と紐づくコマID（アニメーション曲線補間用）
 
   const BoardStroke({
     required this.id,
     required this.lineType,
     this.colorHex = 'default',
     required this.points,
+    this.controlPoint,
+    this.linkedTokenId,
   });
+
+  BoardStroke copyWith({Offset? controlPoint, List<Offset>? points}) {
+    return BoardStroke(
+      id: id,
+      lineType: lineType,
+      colorHex: colorHex,
+      points: points ?? this.points,
+      controlPoint: controlPoint ?? this.controlPoint,
+      linkedTokenId: linkedTokenId,
+    );
+  }
+
+  /// ベジェ曲線の頂点（t=0.5上の曲線ピーク位置：カーブ調整ハンドルの表示座標）
+  Offset? resolveHandlePosition() {
+    if (controlPoint == null || points.length < 2) return null;
+    return evaluateQuadraticBezier(points.first, controlPoint!, points.last, 0.5);
+  }
+
+  /// ハンドル座標（t=0.5地点）を直接ドラッグした位置から、逆算したベジェ制御点を求める
+  static Offset controlPointFromPeak(Offset p0, Offset peak, Offset p2) {
+    return Offset(
+      (2 * peak.dx - 0.5 * (p0.dx + p2.dx)).clamp(0.01, 0.99),
+      (2 * peak.dy - 0.5 * (p0.dy + p2.dy)).clamp(0.01, 0.99),
+    );
+  }
+
+  static Offset evaluateQuadraticBezier(Offset p0, Offset p1, Offset p2, double t) {
+    final u = 1.0 - t;
+    return Offset(
+      u * u * p0.dx + 2 * u * t * p1.dx + t * t * p2.dx,
+      u * u * p0.dy + 2 * u * t * p1.dy + t * t * p2.dy,
+    );
+  }
+
+  /// 曲線を含めた表示用ポリライン点をサンプリング生成
+  List<Offset> sampleCurvePoints({int segments = 24}) {
+    if (controlPoint != null && points.length >= 2) {
+      final p0 = points.first;
+      final p2 = points.last;
+      return List.generate(segments + 1, (i) => evaluateQuadraticBezier(p0, controlPoint!, p2, i / segments));
+    }
+    return points;
+  }
 
   Color resolveColor() {
     if (colorHex == 'red') return const Color(0xFFDC2626);
@@ -93,20 +139,20 @@ class BoardStroke {
     }
   }
 
-  /// 点（正規化座標）がストロークの近くにあるか判定（消しゴム用）
   bool isNear(Offset target, {double threshold = 0.035}) {
-    if (points.isEmpty) return false;
-    for (int i = 0; i < points.length; i++) {
-      if ((points[i] - target).distance <= threshold) return true;
-      if (i < points.length - 1) {
-        final d = _distToSegment(target, points[i], points[i + 1]);
+    final sampled = sampleCurvePoints(segments: 16);
+    if (sampled.isEmpty) return false;
+    for (int i = 0; i < sampled.length; i++) {
+      if ((sampled[i] - target).distance <= threshold) return true;
+      if (i < sampled.length - 1) {
+        final d = distToSegment(target, sampled[i], sampled[i + 1]);
         if (d <= threshold) return true;
       }
     }
     return false;
   }
 
-  static double _distToSegment(Offset p, Offset v, Offset w) {
+  static double distToSegment(Offset p, Offset v, Offset w) {
     final l2 = (v - w).distanceSquared;
     if (l2 == 0) return (p - v).distance;
     final t = (((p.dx - v.dx) * (w.dx - v.dx) + (p.dy - v.dy) * (w.dy - v.dy)) / l2).clamp(0.0, 1.0);
@@ -119,17 +165,26 @@ class BoardStroke {
         'lineType': lineType,
         'colorHex': colorHex,
         'points': points.map((p) => {'x': p.dx, 'y': p.dy}).toList(),
+        if (controlPoint != null) 'controlPoint': {'x': controlPoint!.dx, 'y': controlPoint!.dy},
+        if (linkedTokenId != null) 'linkedTokenId': linkedTokenId,
       };
 
   factory BoardStroke.fromJson(Map<String, dynamic> json) {
     final pts = (json['points'] as List? ?? []).map((p) {
       return Offset((p['x'] as num).toDouble(), (p['y'] as num).toDouble());
     }).toList();
+    Offset? cp;
+    if (json['controlPoint'] is Map) {
+      final c = json['controlPoint'] as Map<String, dynamic>;
+      cp = Offset((c['x'] as num).toDouble(), (c['y'] as num).toDouble());
+    }
     return BoardStroke(
       id: (json['id'] as String?) ?? const Uuid().v4(),
       lineType: (json['lineType'] as String?) ?? 'cut',
       colorHex: (json['colorHex'] as String?) ?? 'default',
       points: pts,
+      controlPoint: cp,
+      linkedTokenId: json['linkedTokenId'] as String?,
     );
   }
 }
@@ -138,8 +193,9 @@ class BoardStroke {
 class TacticKeyframe {
   final int stepIndex;
   final String note;
-  final String? ballHolderId; // ボールを保持しているオフェンスID ('O1'..'O5')
-  final Offset? freeBallPos; // パス途中など保持者不在時のボール座標
+  final String? ballHolderId;
+  final Offset? freeBallPos;
+  final Map<String, String> defenseAssignments; // {'D1': 'O1', 'D2': 'O2', ...}
   final List<BoardToken> tokens;
   final List<BoardStroke> strokes;
 
@@ -148,11 +204,17 @@ class TacticKeyframe {
     this.note = '',
     this.ballHolderId = 'O1',
     this.freeBallPos,
+    this.defenseAssignments = const {
+      'D1': 'O1',
+      'D2': 'O2',
+      'D3': 'O3',
+      'D4': 'O4',
+      'D5': 'O5',
+    },
     required this.tokens,
     this.strokes = const [],
   });
 
-  /// 現在のボール座標を取得（保持者がいればその右斜め下に自動追従）
   Offset resolveBallPosition() {
     if (ballHolderId != null) {
       final holder = tokens.where((t) => t.id == ballHolderId && t.visible).firstOrNull;
@@ -174,6 +236,7 @@ class TacticKeyframe {
     String? ballHolderId,
     bool clearBallHolder = false,
     Offset? freeBallPos,
+    Map<String, String>? defenseAssignments,
     List<BoardToken>? tokens,
     List<BoardStroke>? strokes,
   }) {
@@ -182,6 +245,7 @@ class TacticKeyframe {
       note: note ?? this.note,
       ballHolderId: clearBallHolder ? null : (ballHolderId ?? this.ballHolderId),
       freeBallPos: freeBallPos ?? this.freeBallPos,
+      defenseAssignments: defenseAssignments ?? this.defenseAssignments,
       tokens: tokens ?? this.tokens,
       strokes: strokes ?? this.strokes,
     );
@@ -192,6 +256,7 @@ class TacticKeyframe {
         'note': note,
         'ballHolderId': ballHolderId,
         if (freeBallPos != null) 'freeBallPos': {'x': freeBallPos!.dx, 'y': freeBallPos!.dy},
+        'defenseAssignments': defenseAssignments,
         'tokens': tokens.map((t) => t.toJson()).toList(),
         'strokes': strokes.map((s) => s.toJson()).toList(),
       };
@@ -201,7 +266,6 @@ class TacticKeyframe {
         .map((t) => BoardToken.fromJson(t as Map<String, dynamic>))
         .toList();
 
-    // 旧データ（BALLトークンが独立していた形式）との後方互換マイグレーション
     final legacyBall = rawTokens.where((t) => t.id == 'BALL').firstOrNull;
     final playerTokens = rawTokens.where((t) => t.id != 'BALL').toList();
 
@@ -212,7 +276,6 @@ class TacticKeyframe {
       freePos = Offset((fb['x'] as num).toDouble(), (fb['y'] as num).toDouble());
     } else if (holderId == null && legacyBall != null) {
       freePos = Offset(legacyBall.x, legacyBall.y);
-      // 最も近いオフェンスを初期保持者として推定
       double bestDist = 0.08;
       for (final p in playerTokens.where((t) => t.type == 'offense')) {
         final d = Offset(p.x - legacyBall.x, p.y - legacyBall.y).distance;
@@ -223,11 +286,17 @@ class TacticKeyframe {
       }
     }
 
+    final rawAssign = json['defenseAssignments'];
+    final assignments = rawAssign is Map
+        ? rawAssign.map((k, v) => MapEntry(k.toString(), v.toString()))
+        : const {'D1': 'O1', 'D2': 'O2', 'D3': 'O3', 'D4': 'O4', 'D5': 'O5'};
+
     return TacticKeyframe(
       stepIndex: (json['stepIndex'] as num?)?.toInt() ?? 0,
       note: (json['note'] as String?) ?? '',
       ballHolderId: holderId,
       freeBallPos: freePos,
+      defenseAssignments: assignments,
       tokens: playerTokens,
       strokes: (json['strokes'] as List? ?? [])
           .map((s) => BoardStroke.fromJson(s as Map<String, dynamic>))
@@ -276,7 +345,6 @@ class TacticKeyframe {
   }
 }
 
-/// 選択中チームの作戦一覧プロバイダ（ローカルDB監視＋クラウド同期）
 final teamTacticsProvider = StreamProvider<List<LocalTactic>>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final team = ref.watch(currentTeamProvider);
@@ -325,7 +393,6 @@ Future<void> _pullRemoteTactics(AppDatabase db, String teamId) async {
   } catch (_) {}
 }
 
-/// 作戦の保存（ローカル即時保存 → オンライン同期）
 Future<void> saveTactic({
   required AppDatabase db,
   required TeamMembership team,
@@ -378,7 +445,6 @@ Future<void> saveTactic({
   } catch (_) {}
 }
 
-/// 作戦の論理削除
 Future<void> deleteTactic(AppDatabase db, String tacticId) async {
   final now = DateTime.now().toUtc();
   await (db.update(db.localTactics)..where((t) => t.id.equals(tacticId))).write(

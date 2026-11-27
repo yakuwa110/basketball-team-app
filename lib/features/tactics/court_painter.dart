@@ -50,7 +50,6 @@ class BasketballCourtPainter extends CustomPainter {
     }
   }
 
-  /// オールコート描画（W1800 x H1000 基準・FIBA実寸プロポーション）
   void _drawFullCourt(Canvas canvas, Rect r, Paint paint) {
     final cx = r.center.dx;
     final cy = r.center.dy;
@@ -182,7 +181,6 @@ class BasketballCourtPainter extends CustomPainter {
     canvas.drawCircle(Offset(rightHoopX, cy), 7, ringPaint);
   }
 
-  /// ハーフコート描画（上：エンドライン / 下：センターライン・FIBA 15m x 14m 基準）
   void _drawHalfCourt(Canvas canvas, Rect r, Paint paint) {
     final cx = r.center.dx;
     final w = r.width;
@@ -268,8 +266,9 @@ class BasketballCourtPainter extends CustomPainter {
   }
 
   void _drawStroke(Canvas canvas, Size size, BoardStroke stroke) {
-    if (stroke.points.length < 2) return;
-    final pts = stroke.points.map((p) => Offset(p.dx * size.width, p.dy * size.height)).toList();
+    final sampledNorm = stroke.sampleCurvePoints(segments: 28);
+    if (sampledNorm.length < 2) return;
+    final pts = sampledNorm.map((p) => Offset(p.dx * size.width, p.dy * size.height)).toList();
 
     final paint = Paint()
       ..style = PaintingStyle.stroke
@@ -279,13 +278,10 @@ class BasketballCourtPainter extends CustomPainter {
       ..color = stroke.resolveColor();
 
     if (stroke.lineType == 'pass') {
-      // 破線パスライン
       _drawDashedPolyline(canvas, pts, paint, dashLen: 8, gapLen: 6);
     } else if (stroke.lineType == 'dribble') {
-      // ドリブル波線（ジグザグウェーブ）
       _drawWavePolyline(canvas, pts, paint);
     } else {
-      // カッティング（実線矢印）・スクリーン（実線Tバー）・フリーハンド
       final path = Path()..moveTo(pts.first.dx, pts.first.dy);
       for (int i = 1; i < pts.length; i++) {
         path.lineTo(pts[i].dx, pts[i].dy);
@@ -295,7 +291,6 @@ class BasketballCourtPainter extends CustomPainter {
 
     if (stroke.lineType == 'freehand') return;
 
-    // 終点矢印またはスクリーンTバー（終端付近の方向ベクトルを計算）
     Offset p1 = pts[pts.length - 2];
     final Offset p2 = pts.last;
     for (int i = pts.length - 2; i >= 0; i--) {
