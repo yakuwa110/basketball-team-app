@@ -7,6 +7,7 @@ import '../../core/database/app_database.dart';
 import '../../features/admin/admin_console_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/practice/practice_screen.dart';
 import '../../features/tactics/tactic_editor_screen.dart';
 import '../../features/tactics/tactics_list_screen.dart';
 import '../../features/team/team_settings_screen.dart';
@@ -66,7 +67,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           readOnly: state.uri.queryParameters['readonly'] == '1',
         ),
       ),
-      GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-06: 練習メニュー・スケジュール管理')),
+      GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const PracticeScreen()),
       GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
       GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-09: オフィシャル事前設定')),
       GoRoute(path: '/official/live', name: '/official/live', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-10: オフィシャル計測（横画面固定）')),
