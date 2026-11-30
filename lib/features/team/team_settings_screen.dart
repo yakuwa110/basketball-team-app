@@ -255,7 +255,9 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     }
 
     final membersAsync = ref.watch(teamMembersListProvider(currentTeam.teamId));
-    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+    final currentUser = Supabase.instance.client.auth.currentUser;
+    final currentUserId = currentUser?.id;
+    final currentEmail = currentUser?.email ?? 'メールアドレス未設定';
 
     final mm = _remaining.inMinutes.toString().padLeft(2, '0');
     final ss = (_remaining.inSeconds % 60).toString().padLeft(2, '0');
@@ -272,6 +274,64 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // 0. ログイン中アカウント情報カード
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.account_circle, color: AppColors.primaryNavy),
+                            SizedBox(width: 8),
+                            Text('ログイン中のアカウント情報', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        membersAsync.when(
+                          loading: () => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
+                          error: (_, __) => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
+                          data: (members) {
+                            final me = members.where((m) => m.userId == currentUserId).firstOrNull;
+                            final displayName = me?.displayName ?? (currentUser?.userMetadata?['display_name'] as String?) ?? '名称未設定';
+                            final roleLabel = currentTeam.isCoach
+                                ? '監督（全権限）'
+                                : (currentTeam.hasCreatePermission ? 'プレイヤー（作成権限あり）' : 'プレイヤー（閲覧・動画投稿）');
+                            final uniformLabel = currentTeam.uniformNumber != null ? '#${currentTeam.uniformNumber}' : '未設定';
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const SizedBox(width: 96, child: Text('表示名', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                                    Expanded(child: Text(displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const SizedBox(width: 96, child: Text('メール', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                                    Expanded(child: Text(currentEmail, style: const TextStyle(fontSize: 14))),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const SizedBox(width: 96, child: Text('役割 / 背番号', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                                    Expanded(child: Text('$roleLabel  /  背番号: $uniformLabel', style: const TextStyle(fontSize: 14))),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
                 // 1. チーム基本情報カード
                 Card(
                   child: Padding(
