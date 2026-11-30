@@ -7,6 +7,7 @@ import '../../core/database/app_database.dart';
 import '../../features/admin/admin_console_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/videos/videos_screen.dart';
 import '../../features/official/official_history_screen.dart';
 import '../../features/official/official_live_screen.dart';
 import '../../features/official/official_models.dart';
@@ -72,7 +73,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/practice', name: '/practice', builder: (context, state) => const PracticeScreen()),
-      GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const _PlaceholderScreen(title: 'SCR-07: 動画一覧（ローカル/クラウド共有）')),
+      GoRoute(path: '/videos', name: '/videos', builder: (context, state) => const VideosScreen()),
       GoRoute(path: '/official/setup', name: '/official/setup', builder: (context, state) => const OfficialSetupScreen()),
       GoRoute(
         path: '/official/live',
