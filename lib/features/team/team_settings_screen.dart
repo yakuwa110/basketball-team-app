@@ -7,8 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/database/app_database.dart';
 import '../../core/theme/app_colors.dart';
-import '../../main.dart';
 import '../../core/theme/app_theme.dart';
+import '../../main.dart';
 import 'team_provider.dart';
 
 class TeamMemberItem {
@@ -89,6 +89,158 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     });
   }
 
+  Future<void> _openAccountEditDialog({
+    required String teamId,
+    required String currentDisplayName,
+    required String currentEmail,
+  }) async {
+    final nameCtrl = TextEditingController(text: currentDisplayName);
+    final emailCtrl = TextEditingController(text: currentEmail);
+    final passCtrl = TextEditingController();
+    final passConfirmCtrl = TextEditingController();
+    bool obscurePass = true;
+    bool isSaving = false;
+    String? errorMsg;
+
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.manage_accounts, color: AppColors.primaryNavy),
+              SizedBox(width: 8),
+              Text('アカウント情報の編集'),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '表示名 *',
+                      prefixIcon: Icon(Icons.badge_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: emailCtrl,
+                    enabled: false,
+                    readOnly: true,
+                    decoration: const InputDecoration(
+                      labelText: 'メールアドレス（変更不可）',
+                      prefixIcon: Icon(Icons.lock_outline),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  const Text(
+                    'パスワード変更（変更する場合のみ入力）',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: obscurePass,
+                    decoration: InputDecoration(
+                      labelText: '新しいパスワード（6文字以上）',
+                      prefixIcon: const Icon(Icons.vpn_key_outlined),
+                      suffixIcon: IconButton(
+                        icon: Icon(obscurePass ? Icons.visibility : Icons.visibility_off),
+                        onPressed: () => setDialogState(() => obscurePass = !obscurePass),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passConfirmCtrl,
+                    obscureText: obscurePass,
+                    decoration: const InputDecoration(
+                      labelText: '新しいパスワード（確認用）',
+                      prefixIcon: Icon(Icons.check_circle_outline),
+                    ),
+                  ),
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Text(errorMsg!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final newName = nameCtrl.text.trim();
+                      final newPass = passCtrl.text;
+                      final confirmPass = passConfirmCtrl.text;
+
+                      if (newName.isEmpty) {
+                        setDialogState(() => errorMsg = '表示名を入力してください。');
+                        return;
+                      }
+                      if (newPass.isNotEmpty || confirmPass.isNotEmpty) {
+                        if (newPass.length < 6) {
+                          setDialogState(() => errorMsg = 'パスワードは6文字以上で入力してください。');
+                          return;
+                        }
+                        if (newPass != confirmPass) {
+                          setDialogState(() => errorMsg = '新しいパスワードと確認用パスワードが一致しません。');
+                          return;
+                        }
+                      }
+
+                      setDialogState(() {
+                        isSaving = true;
+                        errorMsg = null;
+                      });
+
+                      try {
+                        final client = Supabase.instance.client;
+                        final uid = client.auth.currentUser!.id;
+
+                        await client.from('profiles').update({'display_name': newName}).eq('id', uid);
+                        await client.auth.updateUser(
+                          UserAttributes(
+                            data: {'display_name': newName},
+                            password: newPass.isNotEmpty ? newPass : null,
+                          ),
+                        );
+
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDialogState(() {
+                          isSaving = false;
+                          errorMsg = '更新に失敗しました: $e';
+                        });
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('保存する'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (updated == true) {
+      ref.invalidate(teamMembersListProvider(teamId));
+      setState(() {});
+      _showSnack('アカウント情報を更新しました');
+    }
+  }
+
   Future<void> _generateInviteCode(String teamId) async {
     setState(() => _isGeneratingCode = true);
     try {
@@ -132,6 +284,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
   }
 
   Future<void> _editUniformNumber(String teamId, TeamMemberItem member) async {
+    if (member.isCoach) return;
     final controller = TextEditingController(text: member.uniformNumber?.toString() ?? '');
     final result = await showDialog<int?>(
       context: context,
@@ -249,7 +402,6 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     );
   }
 
-
   Future<void> _deleteCurrentTeam(TeamMembership team) async {
     final confirmCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
@@ -314,7 +466,6 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
       final client = Supabase.instance.client;
       final db = ref.read(appDatabaseProvider);
 
-      // 1. クラウドストレージ上のチーム動画を削除（失敗してもDB削除は続行）
       try {
         final files = await client.storage.from('team-videos').list(path: team.teamId);
         if (files.isNotEmpty) {
@@ -323,17 +474,14 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
         }
       } catch (_) {}
 
-      // 2. Supabase の teams レコードを削除（CASCADEで関連データ削除）
       await client.from('teams').delete().eq('id', team.teamId);
 
-      // 3. ローカル Drift DB の該当チームデータを掃除
       await (db.delete(db.localTactics)..where((t) => t.teamId.equals(team.teamId))).go();
       await (db.delete(db.localPracticeMenus)..where((t) => t.teamId.equals(team.teamId))).go();
       await (db.delete(db.localPracticeSchedules)..where((t) => t.teamId.equals(team.teamId))).go();
       await (db.delete(db.localVideos)..where((t) => t.teamId.equals(team.teamId))).go();
       await (db.delete(db.localGames)..where((t) => t.teamId.equals(team.teamId))).go();
 
-      // 4. 所属チーム一覧を再取得して遷移先を判定
       ref.read(selectedTeamIdProvider.notifier).state = null;
       final remaining = await ref.refresh(userTeamsProvider.future);
 
@@ -436,55 +584,76 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
+                    child: membersAsync.when(
+                      loading: () => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
+                      error: (_, __) => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
+                      data: (members) {
+                        final me = members.where((m) => m.userId == currentUserId).firstOrNull;
+                        final displayName = me?.displayName ?? (currentUser?.userMetadata?['display_name'] as String?) ?? '名称未設定';
+                        final roleLabel = currentTeam.isCoach
+                            ? '監督（全権限）'
+                            : (currentTeam.hasCreatePermission ? 'プレイヤー（作成権限あり）' : 'プレイヤー（閲覧・動画投稿）');
+                        final uniformLabel = currentTeam.uniformNumber != null ? '#${currentTeam.uniformNumber}' : '未設定';
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.account_circle, color: AppColors.primaryNavy),
-                            SizedBox(width: 8),
-                            Text('ログイン中のアカウント情報', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                        const Divider(height: 20),
-                        membersAsync.when(
-                          loading: () => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
-                          error: (_, __) => Text('メール: $currentEmail', style: const TextStyle(fontSize: 14)),
-                          data: (members) {
-                            final me = members.where((m) => m.userId == currentUserId).firstOrNull;
-                            final displayName = me?.displayName ?? (currentUser?.userMetadata?['display_name'] as String?) ?? '名称未設定';
-                            final roleLabel = currentTeam.isCoach
-                                ? '監督（全権限）'
-                                : (currentTeam.hasCreatePermission ? 'プレイヤー（作成権限あり）' : 'プレイヤー（閲覧・動画投稿）');
-                            final uniformLabel = currentTeam.uniformNumber != null ? '#${currentTeam.uniformNumber}' : '未設定';
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
+                                const Row(
                                   children: [
-                                    const SizedBox(width: 96, child: Text('表示名', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-                                    Expanded(child: Text(displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
+                                    Icon(Icons.account_circle, color: AppColors.primaryNavy),
+                                    SizedBox(width: 8),
+                                    Text('ログイン中のアカウント情報', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    const SizedBox(width: 96, child: Text('メール', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-                                    Expanded(child: Text(currentEmail, style: const TextStyle(fontSize: 14))),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    const SizedBox(width: 96, child: Text('役割 / 背番号', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-                                    Expanded(child: Text('$roleLabel  /  背番号: $uniformLabel', style: const TextStyle(fontSize: 14))),
-                                  ],
+                                OutlinedButton.icon(
+                                  onPressed: () => _openAccountEditDialog(
+                                    teamId: currentTeam.teamId,
+                                    currentDisplayName: displayName,
+                                    currentEmail: currentEmail,
+                                  ),
+                                  icon: const Icon(Icons.edit, size: 16),
+                                  label: const Text('編集'),
                                 ),
                               ],
-                            );
-                          },
-                        ),
-                      ],
+                            ),
+                            const Divider(height: 20),
+                            Row(
+                              children: [
+                                const SizedBox(width: 96, child: Text('表示名', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                                Expanded(child: Text(displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                const SizedBox(width: 96, child: Text('メール', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                                Expanded(child: Text(currentEmail, style: const TextStyle(fontSize: 14))),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 96,
+                                  child: Text(
+                                    currentTeam.isCoach ? '役割' : '役割 / 背番号',
+                                    style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    currentTeam.isCoach ? roleLabel : '$roleLabel  /  背番号: $uniformLabel',
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -645,13 +814,14 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                               itemBuilder: (context, index) {
                                 final m = members[index];
                                 final isMe = m.userId == currentUserId;
+                                final canEditUniform = !m.isCoach && (currentTeam.isCoach || isMe);
+
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
                                   child: Row(
                                     children: [
-                                      // 背番号バッジ
                                       InkWell(
-                                        onTap: (currentTeam.isCoach || isMe)
+                                        onTap: canEditUniform
                                             ? () => _editUniformNumber(currentTeam.teamId, m)
                                             : null,
                                         borderRadius: BorderRadius.circular(8),
@@ -664,7 +834,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                             borderRadius: BorderRadius.circular(8),
                                           ),
                                           child: Text(
-                                            m.uniformNumber != null ? '#${m.uniformNumber}' : (m.isCoach ? '監督' : '--'),
+                                            m.isCoach ? '監督' : (m.uniformNumber != null ? '#${m.uniformNumber}' : '--'),
                                             style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
                                           ),
                                         ),
@@ -697,28 +867,31 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                           ],
                                         ),
                                       ),
-                                      if (currentTeam.isCoach && !m.isCoach) ...[
-                                        Column(
-                                          children: [
-                                            const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                                            Switch(
-                                              value: m.canCreateContent,
-                                              activeThumbColor: AppColors.accentOrange,
-                                              onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
-                                            ),
-                                          ],
-                                        ),
-                                        IconButton(
-                                          tooltip: '除名',
-                                          icon: const Icon(Icons.person_remove_outlined, color: AppColors.danger),
-                                          onPressed: () => _removeMember(currentTeam.teamId, m),
-                                        ),
-                                      ] else if (currentTeam.isCoach || isMe)
-                                        IconButton(
-                                          tooltip: '背番号設定',
-                                          icon: const Icon(Icons.tag, color: AppColors.textMuted),
-                                          onPressed: () => _editUniformNumber(currentTeam.teamId, m),
-                                        ),
+                                      if (!m.isCoach) ...[
+                                        if (currentTeam.isCoach || isMe)
+                                          IconButton(
+                                            tooltip: '背番号設定',
+                                            icon: const Icon(Icons.tag, color: AppColors.textMuted),
+                                            onPressed: () => _editUniformNumber(currentTeam.teamId, m),
+                                          ),
+                                        if (currentTeam.isCoach) ...[
+                                          Column(
+                                            children: [
+                                              const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                                              Switch(
+                                                value: m.canCreateContent,
+                                                activeThumbColor: AppColors.accentOrange,
+                                                onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
+                                              ),
+                                            ],
+                                          ),
+                                          IconButton(
+                                            tooltip: '除名',
+                                            icon: const Icon(Icons.person_remove_outlined, color: AppColors.danger),
+                                            onPressed: () => _removeMember(currentTeam.teamId, m),
+                                          ),
+                                        ],
+                                      ],
                                     ],
                                   ),
                                 );
