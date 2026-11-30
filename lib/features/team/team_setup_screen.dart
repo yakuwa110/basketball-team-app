@@ -25,21 +25,65 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     super.dispose();
   }
 
+  /// 既存所属チーム名と重複しない連番名（例: ○○.(1), ○○.(2)）を算出
+  String _resolveNumberedTeamName(String baseName, Iterable<String> existingNames) {
+    final nameSet = existingNames.map((e) => e.trim()).toSet();
+    int idx = 1;
+    while (true) {
+      final candidate = '$baseName.($idx)';
+      if (!nameSet.contains(candidate)) {
+        return candidate;
+      }
+      idx++;
+    }
+  }
+
   Future<void> _createTeam() async {
-    final name = _teamNameController.text.trim();
-    if (name.isEmpty) {
+    final rawName = _teamNameController.text.trim();
+    if (rawName.isEmpty) {
       _showSnack('チーム名を入力してください', isError: true);
       return;
     }
 
+    final existingTeams = ref.read(userTeamsProvider).valueOrNull ?? [];
+    final existingNames = existingTeams.map((t) => t.teamName.trim()).toSet();
+    String targetName = rawName;
+
+    if (existingNames.contains(rawName)) {
+      final numberedCandidate = _resolveNumberedTeamName(rawName, existingNames);
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('チーム名の重複確認'),
+          content: Text('同じチーム名「$rawName」が既に存在します。\n「$numberedCandidate」として作成しますか？'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('いいえ'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('はい'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+      targetName = numberedCandidate;
+    }
+
     setState(() => _isCreating = true);
     try {
-      final newTeamId = await Supabase.instance.client.rpc('create_team_with_coach', params: {'p_team_name': name}) as String;
-      ref.invalidate(userTeamsProvider);
+      final newTeamId = await Supabase.instance.client.rpc(
+        'create_team_with_coach',
+        params: {'p_team_name': targetName},
+      ) as String;
+
       ref.read(selectedTeamIdProvider.notifier).state = newTeamId;
+      await ref.refresh(userTeamsProvider.future);
 
       if (!mounted) return;
-      _showSnack('チーム「$name」を作成しました！');
+      _showSnack('チーム「$targetName」を作成しました！');
       context.go('/home');
     } catch (e) {
       _showSnack('チーム作成に失敗しました: $e', isError: true);
@@ -57,9 +101,13 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
 
     setState(() => _isJoining = true);
     try {
-      final joinedTeamId = await Supabase.instance.client.rpc('join_team_by_code', params: {'p_invite_code': code}) as String;
-      ref.invalidate(userTeamsProvider);
+      final joinedTeamId = await Supabase.instance.client.rpc(
+        'join_team_by_code',
+        params: {'p_invite_code': code},
+      ) as String;
+
       ref.read(selectedTeamIdProvider.notifier).state = joinedTeamId;
+      await ref.refresh(userTeamsProvider.future);
 
       if (!mounted) return;
       _showSnack('チームに参加しました！');
