@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/database/app_database.dart';
 import '../../core/theme/app_colors.dart';
+import '../../main.dart';
 import '../../core/theme/app_theme.dart';
 import 'team_provider.dart';
 
@@ -245,6 +247,163 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: isError ? AppColors.danger : AppColors.success),
     );
+  }
+
+
+  Future<void> _deleteCurrentTeam(TeamMembership team) async {
+    final confirmCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isMatch = confirmCtrl.text.trim() == team.teamName.trim();
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: AppColors.danger),
+                SizedBox(width: 8),
+                Text('チームの完全削除'),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '「${team.teamName}」を削除すると、登録された作戦板・練習メニュー・動画・試合記録・メンバー情報がすべて完全に削除され、元に戻せません。',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '確認のため、チーム名「${team.teamName}」を入力してください：',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  decoration: InputDecoration(
+                    hintText: team.teamName,
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('キャンセル'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.danger,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: isMatch ? () => Navigator.pop(ctx, true) : null,
+                child: const Text('完全に削除する'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      final client = Supabase.instance.client;
+      final db = ref.read(appDatabaseProvider);
+
+      // 1. クラウドストレージ上のチーム動画を削除（失敗してもDB削除は続行）
+      try {
+        final files = await client.storage.from('team-videos').list(path: team.teamId);
+        if (files.isNotEmpty) {
+          final paths = files.map((f) => '${team.teamId}/${f.name}').toList();
+          await client.storage.from('team-videos').remove(paths);
+        }
+      } catch (_) {}
+
+      // 2. Supabase の teams レコードを削除（CASCADEで関連データ削除）
+      await client.from('teams').delete().eq('id', team.teamId);
+
+      // 3. ローカル Drift DB の該当チームデータを掃除
+      await (db.delete(db.localTactics)..where((t) => t.teamId.equals(team.teamId))).go();
+      await (db.delete(db.localPracticeMenus)..where((t) => t.teamId.equals(team.teamId))).go();
+      await (db.delete(db.localPracticeSchedules)..where((t) => t.teamId.equals(team.teamId))).go();
+      await (db.delete(db.localVideos)..where((t) => t.teamId.equals(team.teamId))).go();
+      await (db.delete(db.localGames)..where((t) => t.teamId.equals(team.teamId))).go();
+
+      // 4. 所属チーム一覧を再取得して遷移先を判定
+      ref.read(selectedTeamIdProvider.notifier).state = null;
+      final remaining = await ref.refresh(userTeamsProvider.future);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('チーム「${team.teamName}」を削除しました'), backgroundColor: AppColors.success),
+      );
+
+      if (remaining.isNotEmpty) {
+        ref.read(selectedTeamIdProvider.notifier).state = remaining.first.teamId;
+        context.go('/home');
+      } else {
+        context.go('/team-setup');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('チームの削除に失敗しました: $e'), backgroundColor: AppColors.danger),
+      );
+    }
+  }
+
+  Future<void> _leaveCurrentTeam(TeamMembership team) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('チームからの脱退確認'),
+        content: Text('「${team.teamName}」から脱退しますか？
+再参加するには監督からの新しい招待コードが必要になります。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('脱退する'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      final userId = Supabase.instance.client.auth.currentUser!.id;
+      await Supabase.instance.client
+          .from('team_members')
+          .delete()
+          .eq('team_id', team.teamId)
+          .eq('user_id', userId);
+
+      ref.read(selectedTeamIdProvider.notifier).state = null;
+      final remaining = await ref.refresh(userTeamsProvider.future);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('「${team.teamName}」から脱退しました'), backgroundColor: AppColors.success),
+      );
+
+      if (remaining.isNotEmpty) {
+        ref.read(selectedTeamIdProvider.notifier).state = remaining.first.teamId;
+        context.go('/home');
+      } else {
+        context.go('/team-setup');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('脱退処理に失敗しました: $e'), backgroundColor: AppColors.danger),
+      );
+    }
   }
 
   @override
@@ -577,6 +736,49 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                   onPressed: () => context.push('/team-setup'),
                   icon: const Icon(Icons.add_circle_outline),
                   label: const Text('別のチームを作成・招待コードで追加参加する'),
+                ),
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
+                          SizedBox(width: 6),
+                          Text(
+                            '危険な操作（Danger Zone）',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.danger),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        currentTeam.isCoach
+                            ? '監督権限でチームを削除すると、チーム内の全データ（作戦・練習・動画・試合記録）が完全に消去されます。'
+                            : 'このチームから脱退し、自分の所属チーム一覧から解除します。',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.danger,
+                          side: const BorderSide(color: AppColors.danger),
+                        ),
+                        onPressed: () => currentTeam.isCoach
+                            ? _deleteCurrentTeam(currentTeam)
+                            : _leaveCurrentTeam(currentTeam),
+                        icon: Icon(currentTeam.isCoach ? Icons.delete_forever : Icons.exit_to_app),
+                        label: Text(currentTeam.isCoach ? 'このチームを削除する' : 'このチームから脱退する'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
