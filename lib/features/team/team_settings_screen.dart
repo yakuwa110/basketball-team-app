@@ -361,8 +361,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('チームからの脱退確認'),
-        content: Text('「${team.teamName}」から脱退しますか？
-再参加するには監督からの新しい招待コードが必要になります。'),
+        content: Text('「${team.teamName}」から脱退しますか？\n再参加するには監督からの新しい招待コードが必要になります。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
           ElevatedButton(
