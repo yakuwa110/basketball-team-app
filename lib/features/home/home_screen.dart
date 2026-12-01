@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../main.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../team/team_provider.dart';
@@ -90,6 +91,8 @@ class HomeScreen extends ConsumerWidget {
                 tooltip: 'ログアウト',
                 icon: const Icon(Icons.logout),
                 onPressed: () async {
+                  await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
+                  ref.read(selectedTeamIdProvider.notifier).state = null;
                   await Supabase.instance.client.auth.signOut();
                   if (context.mounted) context.go('/login');
                 },

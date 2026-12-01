@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../main.dart';
+import '../team/team_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -86,7 +88,9 @@ class AdminConsoleScreen extends ConsumerWidget {
             tooltip: 'ログアウト',
             icon: const Icon(Icons.logout),
             onPressed: () async {
-              await Supabase.instance.client.auth.signOut();
+              await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
+                  ref.read(selectedTeamIdProvider.notifier).state = null;
+                  await Supabase.instance.client.auth.signOut();
               if (context.mounted) context.go('/login');
             },
           ),
