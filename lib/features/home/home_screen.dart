@@ -93,6 +93,8 @@ class HomeScreen extends ConsumerWidget {
                 onPressed: () async {
                   await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
                   ref.read(selectedTeamIdProvider.notifier).state = null;
+                  await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
+                  ref.read(selectedTeamIdProvider.notifier).state = null;
                   await Supabase.instance.client.auth.signOut();
                   if (context.mounted) context.go('/login');
                 },
