@@ -126,8 +126,10 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
   }) async {
     final nameCtrl = TextEditingController(text: currentDisplayName);
     final emailCtrl = TextEditingController(text: currentEmail);
+    final currentPassCtrl = TextEditingController();
     final passCtrl = TextEditingController();
     final passConfirmCtrl = TextEditingController();
+    bool obscureCurrentPass = true;
     bool obscurePass = true;
     bool isSaving = false;
     String? errorMsg;
@@ -174,6 +176,19 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                   ),
                   const SizedBox(height: 8),
                   TextField(
+                    controller: currentPassCtrl,
+                    obscureText: obscureCurrentPass,
+                    decoration: InputDecoration(
+                      labelText: '現在のパスワード（パスワード変更時は必須）',
+                      prefixIcon: const Icon(Icons.lock_person_outlined),
+                      suffixIcon: IconButton(
+                        icon: Icon(obscureCurrentPass ? Icons.visibility : Icons.visibility_off),
+                        onPressed: () => setDialogState(() => obscureCurrentPass = !obscureCurrentPass),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
                     controller: passCtrl,
                     obscureText: obscurePass,
                     decoration: InputDecoration(
@@ -212,20 +227,30 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                   ? null
                   : () async {
                       final newName = nameCtrl.text.trim();
+                      final currentPass = currentPassCtrl.text;
                       final newPass = passCtrl.text;
                       final confirmPass = passConfirmCtrl.text;
+                      final isChangingPassword = newPass.isNotEmpty || confirmPass.isNotEmpty;
 
                       if (newName.isEmpty) {
                         setDialogState(() => errorMsg = '表示名を入力してください。');
                         return;
                       }
-                      if (newPass.isNotEmpty || confirmPass.isNotEmpty) {
+                      if (isChangingPassword) {
+                        if (currentPass.isEmpty) {
+                          setDialogState(() => errorMsg = '現在のパスワードを入力してください。');
+                          return;
+                        }
                         if (newPass.length < 6) {
-                          setDialogState(() => errorMsg = 'パスワードは6文字以上で入力してください。');
+                          setDialogState(() => errorMsg = '新しいパスワードは6文字以上で入力してください。');
                           return;
                         }
                         if (newPass != confirmPass) {
                           setDialogState(() => errorMsg = '新しいパスワードと確認用パスワードが一致しません。');
+                          return;
+                        }
+                        if (currentPass == newPass) {
+                          setDialogState(() => errorMsg = '現在とは異なる新しいパスワードを設定してください。');
                           return;
                         }
                       }
@@ -239,11 +264,26 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                         final client = Supabase.instance.client;
                         final uid = client.auth.currentUser!.id;
 
+                        if (isChangingPassword) {
+                          try {
+                            await client.auth.signInWithPassword(
+                              email: currentEmail,
+                              password: currentPass,
+                            );
+                          } on AuthException {
+                            setDialogState(() {
+                              isSaving = false;
+                              errorMsg = '現在のパスワードが正しくありません。';
+                            });
+                            return;
+                          }
+                        }
+
                         await client.from('profiles').update({'display_name': newName}).eq('id', uid);
                         await client.auth.updateUser(
                           UserAttributes(
                             data: {'display_name': newName},
-                            password: newPass.isNotEmpty ? newPass : null,
+                            password: isChangingPassword ? newPass : null,
                           ),
                         );
 
