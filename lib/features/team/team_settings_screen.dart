@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../core/database/app_database.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../main.dart';
@@ -14,7 +13,7 @@ import 'team_provider.dart';
 class TeamMemberItem {
   final String userId;
   final String displayName;
-  final String role; // 'coach' | 'player'
+  final String role; // 'coach' | 'assistant_coach' | 'manager' | 'player'
   final bool canCreateContent;
   final int? uniformNumber;
 
@@ -26,7 +25,38 @@ class TeamMemberItem {
     this.uniformNumber,
   });
 
-  bool get isCoach => role == 'coach';
+  bool get isHeadCoach => role == 'coach';
+  bool get isStaff =>
+      role == 'coach' || role == 'assistant_coach' || role == 'manager';
+  bool get isPlayer => role == 'player';
+
+  String get shortBadgeLabel {
+    switch (role) {
+      case 'coach':
+        return '監督';
+      case 'assistant_coach':
+        return 'コーチ';
+      case 'manager':
+        return 'マネ';
+      case 'player':
+      default:
+        return uniformNumber != null ? '#$uniformNumber' : '--';
+    }
+  }
+
+  String get roleDescription {
+    switch (role) {
+      case 'coach':
+        return '監督（全権限）';
+      case 'assistant_coach':
+        return 'コーチ（作成・メンバー管理）';
+      case 'manager':
+        return 'マネージャー（作成・運営支援）';
+      case 'player':
+      default:
+        return canCreateContent ? 'プレイヤー（作戦・練習作成可）' : 'プレイヤー（閲覧・動画投稿）';
+    }
+  }
 }
 
 final teamMembersListProvider = FutureProvider.family<List<TeamMemberItem>, String>((ref, teamId) async {
@@ -269,6 +299,31 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     }
   }
 
+  Future<void> _changeMemberRole(String teamId, TeamMemberItem member, String newRole) async {
+    if (member.isHeadCoach || member.role == newRole) return;
+    try {
+      final bool isStaffRole = newRole == 'assistant_coach' || newRole == 'manager';
+      await Supabase.instance.client
+          .from('team_members')
+          .update({
+            'role': newRole,
+            'can_create_content': isStaffRole ? true : false,
+            if (isStaffRole) 'uniform_number': null,
+          })
+          .eq('team_id', teamId)
+          .eq('user_id', member.userId);
+
+      ref.invalidate(teamMembersListProvider(teamId));
+      ref.invalidate(userTeamsProvider);
+      final label = newRole == 'assistant_coach'
+          ? 'コーチ'
+          : (newRole == 'manager' ? 'マネージャー' : 'プレイヤー');
+      _showSnack('${member.displayName} の役割を「$label」に変更しました');
+    } catch (e) {
+      _showSnack('役割の更新に失敗しました: $e', isError: true);
+    }
+  }
+
   Future<void> _toggleCreatePermission(String teamId, TeamMemberItem member, bool value) async {
     try {
       await Supabase.instance.client
@@ -283,8 +338,9 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     }
   }
 
+  /// 背番号設定（対象はプレイヤーのみ、設定権限者は監督・コーチのみ）
   Future<void> _editUniformNumber(String teamId, TeamMemberItem member) async {
-    if (member.isCoach) return;
+    if (!member.isPlayer) return;
     final controller = TextEditingController(text: member.uniformNumber?.toString() ?? '');
     final result = await showDialog<int?>(
       context: context,
@@ -590,9 +646,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                       data: (members) {
                         final me = members.where((m) => m.userId == currentUserId).firstOrNull;
                         final displayName = me?.displayName ?? (currentUser?.userMetadata?['display_name'] as String?) ?? '名称未設定';
-                        final roleLabel = currentTeam.isCoach
-                            ? '監督（全権限）'
-                            : (currentTeam.hasCreatePermission ? 'プレイヤー（作成権限あり）' : 'プレイヤー（閲覧・動画投稿）');
+                        final roleLabel = currentTeam.roleDisplayLabel;
                         final uniformLabel = currentTeam.uniformNumber != null ? '#${currentTeam.uniformNumber}' : '未設定';
 
                         return Column(
@@ -639,13 +693,13 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                 SizedBox(
                                   width: 96,
                                   child: Text(
-                                    currentTeam.isCoach ? '役割' : '役割 / 背番号',
+                                    currentTeam.isStaff ? '役割' : '役割 / 背番号',
                                     style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
                                   ),
                                 ),
                                 Expanded(
                                   child: Text(
-                                    currentTeam.isCoach ? roleLabel : '$roleLabel  /  背番号: $uniformLabel',
+                                    currentTeam.isStaff ? roleLabel : '$roleLabel  /  背番号: $uniformLabel',
                                     style: const TextStyle(fontSize: 14),
                                   ),
                                 ),
@@ -682,7 +736,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                 ],
                               ),
                             ),
-                            if (currentTeam.isCoach)
+                            if (currentTeam.isHeadCoach)
                               OutlinedButton.icon(
                                 onPressed: () => _renameTeam(currentTeam.teamId, currentTeam.teamName),
                                 icon: const Icon(Icons.edit, size: 18),
@@ -719,7 +773,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                 const SizedBox(height: 16),
 
                 // 2. 監督専用：10分有効招待コード発行カード
-                if (currentTeam.isCoach) ...[
+                if (currentTeam.isHeadCoach) ...[
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(18),
@@ -735,7 +789,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            '発行から10分間のみ有効な8桁の参加コードを生成します。選手に共有してください。',
+                            '発行から10分間のみ有効な8桁の参加コードを生成します。参加後は「プレイヤー」として登録され、監督・コーチが役割を変更できます。',
                             style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                           ),
                           const SizedBox(height: 14),
@@ -814,7 +868,19 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                               itemBuilder: (context, index) {
                                 final m = members[index];
                                 final isMe = m.userId == currentUserId;
-                                final canEditUniform = !m.isCoach && (currentTeam.isCoach || isMe);
+                                // 番号設定はプレイヤーのみ対象、操作できるのは監督・コーチのみ
+                                final canEditUniform = m.isPlayer && currentTeam.canManageRoster;
+                                // ロール変更は監督以外のメンバーに対して、監督・コーチのみ実行可能
+                                final canEditRole = !m.isHeadCoach && currentTeam.canManageRoster;
+
+                                Color badgeColor = AppColors.primaryNavy;
+                                if (m.isHeadCoach) {
+                                  badgeColor = AppColors.accentOrange;
+                                } else if (m.role == 'assistant_coach') {
+                                  badgeColor = AppColors.secondaryBlue;
+                                } else if (m.role == 'manager') {
+                                  badgeColor = AppColors.success;
+                                }
 
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -826,16 +892,16 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                             : null,
                                         borderRadius: BorderRadius.circular(8),
                                         child: Container(
-                                          width: 46,
+                                          width: 50,
                                           height: 46,
                                           alignment: Alignment.center,
                                           decoration: BoxDecoration(
-                                            color: m.isCoach ? AppColors.accentOrange : AppColors.primaryNavy,
+                                            color: badgeColor,
                                             borderRadius: BorderRadius.circular(8),
                                           ),
                                           child: Text(
-                                            m.isCoach ? '監督' : (m.uniformNumber != null ? '#${m.uniformNumber}' : '--'),
-                                            style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
+                                            m.shortBadgeLabel,
+                                            style: AppTheme.tabularNumber(fontSize: 13, color: Colors.white),
                                           ),
                                         ),
                                       ),
@@ -846,7 +912,13 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                           children: [
                                             Row(
                                               children: [
-                                                Text(m.displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                                Flexible(
+                                                  child: Text(
+                                                    m.displayName,
+                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                                 if (isMe)
                                                   const Padding(
                                                     padding: EdgeInsets.only(left: 6),
@@ -858,40 +930,55 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                                   ),
                                               ],
                                             ),
+                                            const SizedBox(height: 2),
                                             Text(
-                                              m.isCoach
-                                                  ? '監督（全権限）'
-                                                  : (m.canCreateContent ? 'プレイヤー（作戦・練習作成可）' : 'プレイヤー（閲覧・動画投稿）'),
+                                              m.roleDescription,
                                               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                                             ),
                                           ],
                                         ),
                                       ),
-                                      if (!m.isCoach) ...[
-                                        if (currentTeam.isCoach || isMe)
-                                          IconButton(
-                                            tooltip: '背番号設定',
-                                            icon: const Icon(Icons.tag, color: AppColors.textMuted),
-                                            onPressed: () => _editUniformNumber(currentTeam.teamId, m),
-                                          ),
-                                        if (currentTeam.isCoach) ...[
-                                          Column(
-                                            children: [
-                                              const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                                              Switch(
-                                                value: m.canCreateContent,
-                                                activeThumbColor: AppColors.accentOrange,
-                                                onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
-                                              ),
-                                            ],
-                                          ),
-                                          IconButton(
-                                            tooltip: '除名',
-                                            icon: const Icon(Icons.person_remove_outlined, color: AppColors.danger),
-                                            onPressed: () => _removeMember(currentTeam.teamId, m),
-                                          ),
-                                        ],
+                                      if (canEditRole) ...[
+                                        DropdownButton<String>(
+                                          value: m.role,
+                                          underline: const SizedBox.shrink(),
+                                          style: const TextStyle(fontSize: 12.5, color: AppColors.primaryNavy, fontWeight: FontWeight.bold),
+                                          items: const [
+                                            DropdownMenuItem(value: 'assistant_coach', child: Text('コーチ')),
+                                            DropdownMenuItem(value: 'manager', child: Text('マネージャー')),
+                                            DropdownMenuItem(value: 'player', child: Text('プレイヤー')),
+                                          ],
+                                          onChanged: (val) {
+                                            if (val != null) {
+                                              _changeMemberRole(currentTeam.teamId, m, val);
+                                            }
+                                          },
+                                        ),
+                                        const SizedBox(width: 4),
                                       ],
+                                      if (canEditUniform)
+                                        IconButton(
+                                          tooltip: '背番号設定（監督・コーチ専用）',
+                                          icon: const Icon(Icons.tag, color: AppColors.textMuted),
+                                          onPressed: () => _editUniformNumber(currentTeam.teamId, m),
+                                        ),
+                                      if (currentTeam.canManageRoster && m.isPlayer)
+                                        Column(
+                                          children: [
+                                            const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                                            Switch(
+                                              value: m.canCreateContent,
+                                              activeThumbColor: AppColors.accentOrange,
+                                              onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
+                                            ),
+                                          ],
+                                        ),
+                                      if (currentTeam.isHeadCoach && !m.isHeadCoach)
+                                        IconButton(
+                                          tooltip: '除名',
+                                          icon: const Icon(Icons.person_remove_outlined, color: AppColors.danger),
+                                          onPressed: () => _removeMember(currentTeam.teamId, m),
+                                        ),
                                     ],
                                   ),
                                 );
@@ -932,7 +1019,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        currentTeam.isCoach
+                        currentTeam.isHeadCoach
                             ? '監督権限でチームを削除すると、チーム内の全データ（作戦・練習・動画・試合記録）が完全に消去されます。'
                             : 'このチームから脱退し、自分の所属チーム一覧から解除します。',
                         style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
@@ -943,11 +1030,11 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                           foregroundColor: AppColors.danger,
                           side: const BorderSide(color: AppColors.danger),
                         ),
-                        onPressed: () => currentTeam.isCoach
+                        onPressed: () => currentTeam.isHeadCoach
                             ? _deleteCurrentTeam(currentTeam)
                             : _leaveCurrentTeam(currentTeam),
-                        icon: Icon(currentTeam.isCoach ? Icons.delete_forever : Icons.exit_to_app),
-                        label: Text(currentTeam.isCoach ? 'このチームを削除する' : 'このチームから脱退する'),
+                        icon: Icon(currentTeam.isHeadCoach ? Icons.delete_forever : Icons.exit_to_app),
+                        label: Text(currentTeam.isHeadCoach ? 'このチームを削除する' : 'このチームから脱退する'),
                       ),
                     ],
                   ),

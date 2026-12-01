@@ -83,7 +83,7 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
     final rule = GameRuleConfig.preset(_selectedRuleType);
 
     final roster = <PlayerGameStats>[];
-    for (final m in members.where((m) => !m.isCoach)) {
+    for (final m in members.where((m) => m.isPlayer)) {
       if (_selectedUserIds.contains(m.userId)) {
         roster.add(PlayerGameStats(
           userId: m.userId,
@@ -143,7 +143,7 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('メンバー読み込みエラー: $e')),
         data: (members) {
-          final playerMembers = members.where((m) => !m.isCoach).toList();
+          final playerMembers = members.where((m) => m.isPlayer).toList();
           if (!_initializedMembers && members.isNotEmpty) {
             _initializedMembers = true;
             for (int i = 0; i < playerMembers.length; i++) {
@@ -261,7 +261,7 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
                                   });
                                 },
                                 title: Text(m.displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text(m.isCoach ? '監督' : '登録メンバー', style: const TextStyle(fontSize: 12)),
+                                subtitle: Text(m.roleDescription, style: const TextStyle(fontSize: 12)),
                                 controlAffinity: ListTileControlAffinity.leading,
                                 activeColor: AppColors.primaryNavy,
                                 contentPadding: EdgeInsets.zero,
