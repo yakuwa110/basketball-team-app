@@ -18,11 +18,16 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Create .env file from Secrets
+        run: |
+          echo "SUPABASE_URL=https://lrqjvuczjerggddxntze.supabase.co" > .env
+          echo "SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}" >> .env
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Build Flutter Web
-        run: flutter build web --release --dart-define=SUPABASE_URL="https://lrqjvuczjerggddxntze.supabase.co" --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+        run: flutter build web --release
 
       - name: Create Cloudflare Pages Project
         env:
