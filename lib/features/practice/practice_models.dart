@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,12 +108,42 @@ class ScheduleMenuItem {
 // Riverpod StreamProviders（ローカルDrift監視 + バックグラウンドSupabase同期）
 // ============================================================================
 
+bool _isSyncingPracticeMenus = false;
+DateTime? _lastPracticeMenusSyncAt;
+bool _isSyncingPracticeSchedules = false;
+DateTime? _lastPracticeSchedulesSyncAt;
+
 final teamPracticeMenusProvider = StreamProvider<List<LocalPracticeMenusData>>((ref) {
   final team = ref.watch(currentTeamProvider);
   if (team == null) return Stream.value([]);
 
   final db = ref.watch(appDatabaseProvider);
   syncPracticeMenusWithSupabase(db, team.teamId);
+
+  final client = Supabase.instance.client;
+  final channel = client
+      .channel('public:practice_menus:team_${team.teamId}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'practice_menus',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'team_id',
+          value: team.teamId,
+        ),
+        callback: (payload) {
+          final currentUid = client.auth.currentUser?.id;
+          final authorId = payload.newRecord['author_id'] as String?;
+          if (authorId != null && authorId == currentUid) return;
+          syncPracticeMenusWithSupabase(db, team.teamId);
+        },
+      )
+      .subscribe();
+
+  ref.onDispose(() {
+    client.removeChannel(channel);
+  });
 
   return (db.select(db.localPracticeMenus)
         ..where((t) => t.teamId.equals(team.teamId) & t.isDeleted.equals(false))
@@ -127,6 +158,31 @@ final teamPracticeSchedulesProvider = StreamProvider<List<LocalPracticeSchedule>
   final db = ref.watch(appDatabaseProvider);
   syncPracticeSchedulesWithSupabase(db, team.teamId);
 
+  final client = Supabase.instance.client;
+  final channel = client
+      .channel('public:practice_schedules:team_${team.teamId}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'practice_schedules',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'team_id',
+          value: team.teamId,
+        ),
+        callback: (payload) {
+          final currentUid = client.auth.currentUser?.id;
+          final authorId = payload.newRecord['author_id'] as String?;
+          if (authorId != null && authorId == currentUid) return;
+          syncPracticeSchedulesWithSupabase(db, team.teamId);
+        },
+      )
+      .subscribe();
+
+  ref.onDispose(() {
+    client.removeChannel(channel);
+  });
+
   return (db.select(db.localPracticeSchedules)
         ..where((t) => t.teamId.equals(team.teamId) & t.isDeleted.equals(false))
         ..orderBy([(t) => drift.OrderingTerm.desc(t.targetDate)]))
@@ -140,6 +196,15 @@ final teamPracticeSchedulesProvider = StreamProvider<List<LocalPracticeSchedule>
 Future<void> syncPracticeMenusWithSupabase(AppDatabase db, String teamId) async {
   final client = Supabase.instance.client;
   if (client.auth.currentUser == null) return;
+  if (_isSyncingPracticeMenus) return;
+
+  final nowCheck = DateTime.now();
+  if (_lastPracticeMenusSyncAt != null && nowCheck.difference(_lastPracticeMenusSyncAt!).inMilliseconds < 800) {
+    return;
+  }
+
+  _isSyncingPracticeMenus = true;
+  _lastPracticeMenusSyncAt = nowCheck;
 
   try {
     final dirtyRows = await (db.select(db.localPracticeMenus)
@@ -169,16 +234,16 @@ Future<void> syncPracticeMenusWithSupabase(AppDatabase db, String teamId) async 
     final remoteList = await client
         .from('practice_menus')
         .select()
-        .eq('team_id', teamId)
-        .eq('is_deleted', false);
+        .eq('team_id', teamId);
 
     for (final row in (remoteList as List)) {
       final id = row['id'] as String;
       final remoteUpdated = DateTime.parse(row['updated_at'] as String).toUtc();
+      final isDeleted = (row['is_deleted'] as bool?) ?? false;
       final local = await (db.select(db.localPracticeMenus)..where((t) => t.id.equals(id)))
           .getSingleOrNull();
 
-      if (local == null || remoteUpdated.isAfter(local.updatedAt.toUtc())) {
+      if (local == null || (!local.isDirty && remoteUpdated.isAfter(local.updatedAt.toUtc()))) {
         await db.into(db.localPracticeMenus).insertOnConflictUpdate(
               LocalPracticeMenusCompanion.insert(
                 id: id,
@@ -192,19 +257,32 @@ Future<void> syncPracticeMenusWithSupabase(AppDatabase db, String teamId) async 
                 durationMin: drift.Value((row['duration_min'] as num?)?.toInt()),
                 courtCount: drift.Value((row['court_count'] as num?)?.toInt()),
                 linkedTacticId: drift.Value(row['linked_tactic_id'] as String?),
-                isDeleted: const drift.Value(false),
+                isDeleted: drift.Value(isDeleted),
                 updatedAt: remoteUpdated,
                 isDirty: const drift.Value(false),
               ),
             );
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('syncPracticeMenusWithSupabase error: $e');
+  } finally {
+    _isSyncingPracticeMenus = false;
+  }
 }
 
 Future<void> syncPracticeSchedulesWithSupabase(AppDatabase db, String teamId) async {
   final client = Supabase.instance.client;
   if (client.auth.currentUser == null) return;
+  if (_isSyncingPracticeSchedules) return;
+
+  final nowCheck = DateTime.now();
+  if (_lastPracticeSchedulesSyncAt != null && nowCheck.difference(_lastPracticeSchedulesSyncAt!).inMilliseconds < 800) {
+    return;
+  }
+
+  _isSyncingPracticeSchedules = true;
+  _lastPracticeSchedulesSyncAt = nowCheck;
 
   try {
     final dirtyRows = await (db.select(db.localPracticeSchedules)
@@ -212,14 +290,15 @@ Future<void> syncPracticeSchedulesWithSupabase(AppDatabase db, String teamId) as
         .get();
 
     for (final row in dirtyRows) {
+      final dateOnly = row.targetDate.toUtc().toIso8601String().split('T').first;
       await client.from('practice_schedules').upsert({
         'id': row.id,
         'team_id': row.teamId,
         'author_id': row.authorId,
         'author_role': row.authorRole,
-        'target_date': row.targetDate.toUtc().toIso8601String(),
+        'target_date': dateOnly,
         'title': row.title,
-        'items': jsonDecode(row.itemsJson),
+        'items_json': jsonDecode(row.itemsJson),
         'is_deleted': row.isDeleted,
         'updated_at': row.updatedAt.toUtc().toIso8601String(),
       });
@@ -230,16 +309,16 @@ Future<void> syncPracticeSchedulesWithSupabase(AppDatabase db, String teamId) as
     final remoteList = await client
         .from('practice_schedules')
         .select()
-        .eq('team_id', teamId)
-        .eq('is_deleted', false);
+        .eq('team_id', teamId);
 
     for (final row in (remoteList as List)) {
       final id = row['id'] as String;
       final remoteUpdated = DateTime.parse(row['updated_at'] as String).toUtc();
+      final isDeleted = (row['is_deleted'] as bool?) ?? false;
       final local = await (db.select(db.localPracticeSchedules)..where((t) => t.id.equals(id)))
           .getSingleOrNull();
 
-      if (local == null || remoteUpdated.isAfter(local.updatedAt.toUtc())) {
+      if (local == null || (!local.isDirty && remoteUpdated.isAfter(local.updatedAt.toUtc()))) {
         await db.into(db.localPracticeSchedules).insertOnConflictUpdate(
               LocalPracticeSchedulesCompanion.insert(
                 id: id,
@@ -248,15 +327,19 @@ Future<void> syncPracticeSchedulesWithSupabase(AppDatabase db, String teamId) as
                 authorRole: row['author_role'] as String,
                 targetDate: DateTime.parse(row['target_date'] as String).toUtc(),
                 title: row['title'] as String,
-                itemsJson: drift.Value(jsonEncode(row['items'] ?? [])),
-                isDeleted: const drift.Value(false),
+                itemsJson: drift.Value(jsonEncode(row['items_json'] ?? row['items'] ?? [])),
+                isDeleted: drift.Value(isDeleted),
                 updatedAt: remoteUpdated,
                 isDirty: const drift.Value(false),
               ),
             );
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('syncPracticeSchedulesWithSupabase error: $e');
+  } finally {
+    _isSyncingPracticeSchedules = false;
+  }
 }
 
 // ============================================================================
@@ -377,9 +460,9 @@ Future<void> savePracticeSchedule({
       'team_id': team.teamId,
       'author_id': userId,
       'author_role': team.role,
-      'target_date': targetDate.toUtc().toIso8601String(),
+      'target_date': targetDate.toUtc().toIso8601String().split('T').first,
       'title': title,
-      'items': items.map((e) => e.toJson()).toList(),
+      'items_json': items.map((e) => e.toJson()).toList(),
       'is_deleted': false,
       'updated_at': now.toIso8601String(),
     });
