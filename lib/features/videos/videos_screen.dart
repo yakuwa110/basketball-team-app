@@ -77,6 +77,7 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
                     TextField(
                       controller: titleCtrl,
                       decoration: const InputDecoration(labelText: '動画タイトル *'),
+                      onChanged: (_) => setDialogState(() {}),
                     ),
                     const SizedBox(height: 12),
                     const Text('タグ分類（複数選択可）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
@@ -197,6 +198,22 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
     final videosAsync = ref.watch(teamVideosProvider);
     final usedMb = currentTeam.storageUsedMb;
     final ratio = (usedMb / 200.0).clamp(0.0, 1.0);
+    final isNarrow = MediaQuery.of(context).size.width < 520;
+
+    final scopeSelector = SegmentedButton<String>(
+      showSelectedIcon: false,
+      style: ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 8)),
+      ),
+      segments: const [
+        ButtonSegment(value: 'all', label: Text('すべて', style: TextStyle(fontSize: 12))),
+        ButtonSegment(value: 'cloud', label: Text('共有', style: TextStyle(fontSize: 12))),
+        ButtonSegment(value: 'local', label: Text('ローカル', style: TextStyle(fontSize: 12))),
+      ],
+      selected: {_scopeFilter},
+      onSelectionChanged: (s) => setState(() => _scopeFilter = s.first),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -211,203 +228,225 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
             : const Icon(Icons.video_call),
         label: Text(_isUploading ? 'アップロード中...' : '動画を追加・共有'),
       ),
-      body: Column(
-        children: [
-          // 1. 200MB クラウドストレージ使用量バー
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: AppColors.surfaceLight,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.cloud_done, size: 18, color: AppColors.primaryNavy),
-                        SizedBox(width: 6),
-                        Text('チームクラウド共有容量', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    Text(
-                      '${usedMb.toStringAsFixed(1)} / 200.0 MB',
-                      style: AppTheme.tabularNumber(
-                        fontSize: 13,
-                        color: usedMb >= 180 ? AppColors.danger : AppColors.primaryNavy,
+                // 1. 200MB クラウドストレージ使用量バー
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  color: AppColors.surfaceLight,
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.cloud_done, size: 18, color: AppColors.primaryNavy),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text('チームクラウド共有容量', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                          ),
+                          Text(
+                            '${usedMb.toStringAsFixed(1)} / 200.0 MB',
+                            style: AppTheme.tabularNumber(
+                              fontSize: 13,
+                              color: usedMb >= 180 ? AppColors.danger : AppColors.primaryNavy,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 7,
+                        borderRadius: BorderRadius.circular(4),
+                        backgroundColor: AppColors.border,
+                        color: usedMb >= 180 ? AppColors.danger : AppColors.accentOrange,
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 7,
-                  borderRadius: BorderRadius.circular(4),
-                  backgroundColor: AppColors.border,
-                  color: usedMb >= 180 ? AppColors.danger : AppColors.accentOrange,
-                ),
-              ],
-            ),
-          ),
 
-          // 2. 検索＆フィルタバー
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          hintText: '動画タイトルで検索...',
-                          prefixIcon: Icon(Icons.search, size: 20),
-                          isDense: true,
+                // 2. 検索＆フィルタバー（スマホ縦画面では縦2段に折り返し）
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (isNarrow) ...[
+                        TextField(
+                          decoration: const InputDecoration(
+                            hintText: '動画タイトルで検索...',
+                            prefixIcon: Icon(Icons.search, size: 20),
+                            isDense: true,
+                          ),
+                          onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
                         ),
-                        onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                        const SizedBox(height: 8),
+                        scopeSelector,
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                decoration: const InputDecoration(
+                                  hintText: '動画タイトルで検索...',
+                                  prefixIcon: Icon(Icons.search, size: 20),
+                                  isDense: true,
+                                ),
+                                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            scopeSelector,
+                          ],
+                        ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 36,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: ['すべて', ...kVideoTags].map((tag) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(tag, style: const TextStyle(fontSize: 11.5)),
+                                selected: _tagFilter == tag,
+                                onSelected: (_) => setState(() => _tagFilter = tag),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // 3. 動画一覧
+                Expanded(
+                  child: videosAsync.when(
+                    loading: () => const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Text('動画一覧の読み込みに失敗しました: $e', textAlign: TextAlign.center),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'all', label: Text('すべて', style: TextStyle(fontSize: 12))),
-                        ButtonSegment(value: 'cloud', label: Text('共有', style: TextStyle(fontSize: 12))),
-                        ButtonSegment(value: 'local', label: Text('ローカル', style: TextStyle(fontSize: 12))),
-                      ],
-                      selected: {_scopeFilter},
-                      onSelectionChanged: (s) => setState(() => _scopeFilter = s.first),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 36,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: ['すべて', ...kVideoTags].map((tag) {
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(tag, style: const TextStyle(fontSize: 11.5)),
-                          selected: _tagFilter == tag,
-                          onSelected: (_) => setState(() => _tagFilter = tag),
-                        ),
+                    data: (videos) {
+                      final filtered = videos.where((v) {
+                        if (_scopeFilter == 'cloud' && !v.isSharedCloud) return false;
+                        if (_scopeFilter == 'local' && v.isSharedCloud) return false;
+                        final parsed = ParsedVideoTitle.parse(v.title);
+                        if (_tagFilter != 'すべて' && !parsed.tags.contains(_tagFilter)) return false;
+                        if (_searchQuery.isNotEmpty && !parsed.cleanTitle.toLowerCase().contains(_searchQuery)) return false;
+                        return true;
+                      }).toList();
+
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 96),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                Icon(Icons.video_library_outlined, size: 64, color: AppColors.textMuted),
+                                SizedBox(height: 12),
+                                Text('該当する動画がありません', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                SizedBox(height: 6),
+                                Text(
+                                  '右下の「動画を追加・共有」から試合や練習の動画を取り込めます。',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final video = filtered[index];
+                          final parsed = ParsedVideoTitle.parse(video.title);
+                          final sizeMb = (video.fileSizeBytes / (1024 * 1024)).toStringAsFixed(1);
+                          final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(video.updatedAt.toLocal());
+
+                          return Card(
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              leading: CircleAvatar(
+                                backgroundColor: video.isSharedCloud ? AppColors.secondaryBlue : AppColors.primaryNavy,
+                                child: Icon(video.isSharedCloud ? Icons.cloud : Icons.smartphone, color: Colors.white),
+                              ),
+                              title: Text(parsed.cleanTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${video.isSharedCloud ? "クラウド共有" : "ローカル端末"}  |  $sizeMb MB  |  $dateStr',
+                                    style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                                  ),
+                                  if (parsed.tags.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: parsed.tags
+                                          .map((t) => Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.primaryNavy.withValues(alpha: 0.1),
+                                                  borderRadius: BorderRadius.circular(4),
+                                                ),
+                                                child: Text(t, style: const TextStyle(fontSize: 10.5, color: AppColors.primaryNavy, fontWeight: FontWeight.bold)),
+                                              ))
+                                          .toList(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: '再生・スロー分析',
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.all(6),
+                                    icon: const Icon(Icons.play_circle_fill, color: AppColors.accentOrange, size: 30),
+                                    onPressed: () => _openVideoPlayer(video),
+                                  ),
+                                  if (!video.isSharedCloud || currentTeam.hasCreatePermission)
+                                    IconButton(
+                                      tooltip: '削除',
+                                      constraints: const BoxConstraints(),
+                                      padding: const EdgeInsets.all(6),
+                                      icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                                      onPressed: () => deleteVideoEntry(
+                                        db: ref.read(appDatabaseProvider),
+                                        ref: ref,
+                                        team: currentTeam,
+                                        video: video,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              onTap: () => _openVideoPlayer(video),
+                            ),
+                          );
+                        },
                       );
-                    }).toList(),
+                    },
                   ),
                 ),
               ],
             ),
           ),
-
-          // 3. 動画一覧
-          Expanded(
-            child: videosAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('動画一覧の読み込みに失敗しました: $e')),
-              data: (videos) {
-                final filtered = videos.where((v) {
-                  if (_scopeFilter == 'cloud' && !v.isSharedCloud) return false;
-                  if (_scopeFilter == 'local' && v.isSharedCloud) return false;
-                  final parsed = ParsedVideoTitle.parse(v.title);
-                  if (_tagFilter != 'すべて' && !parsed.tags.contains(_tagFilter)) return false;
-                  if (_searchQuery.isNotEmpty && !parsed.cleanTitle.toLowerCase().contains(_searchQuery)) return false;
-                  return true;
-                }).toList();
-
-                if (filtered.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.video_library_outlined, size: 64, color: AppColors.textMuted),
-                          SizedBox(height: 12),
-                          Text('該当する動画がありません', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                          SizedBox(height: 6),
-                          Text('右下の「動画を追加・共有」から試合や練習の動画を取り込めます。', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final video = filtered[index];
-                    final parsed = ParsedVideoTitle.parse(video.title);
-                    final sizeMb = (video.fileSizeBytes / (1024 * 1024)).toStringAsFixed(1);
-                    final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(video.updatedAt.toLocal());
-
-                    return Card(
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        leading: CircleAvatar(
-                          backgroundColor: video.isSharedCloud ? AppColors.secondaryBlue : AppColors.primaryNavy,
-                          child: Icon(video.isSharedCloud ? Icons.cloud : Icons.smartphone, color: Colors.white),
-                        ),
-                        title: Text(parsed.cleanTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 4),
-                            Text(
-                              '${video.isSharedCloud ? "クラウド共有" : "ローカル端末"}  |  $sizeMb MB  |  $dateStr',
-                              style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-                            ),
-                            if (parsed.tags.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 4,
-                                runSpacing: 4,
-                                children: parsed.tags
-                                    .map((t) => Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.primaryNavy.withValues(alpha: 0.1),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(t, style: const TextStyle(fontSize: 10.5, color: AppColors.primaryNavy, fontWeight: FontWeight.bold)),
-                                        ))
-                                    .toList(),
-                              ),
-                            ],
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: '再生・スロー分析',
-                              icon: const Icon(Icons.play_circle_fill, color: AppColors.accentOrange, size: 32),
-                              onPressed: () => _openVideoPlayer(video),
-                            ),
-                            if (!video.isSharedCloud || currentTeam.hasCreatePermission)
-                              IconButton(
-                                tooltip: '削除',
-                                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
-                                onPressed: () => deleteVideoEntry(
-                                  db: ref.read(appDatabaseProvider),
-                                  ref: ref,
-                                  team: currentTeam,
-                                  video: video,
-                                ),
-                              ),
-                          ],
-                        ),
-                        onTap: () => _openVideoPlayer(video),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -478,59 +517,78 @@ class _VideoAnalysisDialogState extends State<_VideoAnalysisDialog> {
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       content: SizedBox(
         width: 680,
-        child: _errorMsg != null
-            ? Padding(padding: const EdgeInsets.all(20), child: Text(_errorMsg!, style: const TextStyle(color: AppColors.danger)))
-            : !_initialized
-                ? const SizedBox(height: 240, child: Center(child: CircularProgressIndicator()))
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AspectRatio(
-                        aspectRatio: _controller.value.aspectRatio == 0 ? 16 / 9 : _controller.value.aspectRatio,
-                        child: Container(
-                          color: Colors.black,
-                          child: VideoPlayer(_controller),
+        child: SingleChildScrollView(
+          child: _errorMsg != null
+              ? Padding(padding: const EdgeInsets.all(20), child: Text(_errorMsg!, style: const TextStyle(color: AppColors.danger)))
+              : !_initialized
+                  ? const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()))
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.45),
+                          child: AspectRatio(
+                            aspectRatio: _controller.value.aspectRatio == 0 ? 16 / 9 : _controller.value.aspectRatio,
+                            child: Container(
+                              color: Colors.black,
+                              child: VideoPlayer(_controller),
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      VideoProgressIndicator(_controller, allowScrubbing: true),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: Icon(_controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
-                            onPressed: () {
-                              setState(() {
-                                _controller.value.isPlaying ? _controller.pause() : _controller.play();
-                              });
-                            },
-                          ),
-                          Text(
-                            '${_fmtDuration(_controller.value.position)} / ${_fmtDuration(_controller.value.duration)}',
-                            style: AppTheme.tabularNumber(fontSize: 12),
-                          ),
-                          const Spacer(),
-                          const Text('再生速度: ', style: TextStyle(fontSize: 12)),
-                          DropdownButton<double>(
-                            value: _playbackSpeed,
-                            items: const [
-                              DropdownMenuItem(value: 0.25, child: Text('0.25x (超スロー)')),
-                              DropdownMenuItem(value: 0.5, child: Text('0.5x (スロー)')),
-                              DropdownMenuItem(value: 0.75, child: Text('0.75x')),
-                              DropdownMenuItem(value: 1.0, child: Text('1.0x (標準)')),
-                              DropdownMenuItem(value: 1.5, child: Text('1.5x')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _playbackSpeed = v);
-                                _controller.setPlaybackSpeed(v);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                        const SizedBox(height: 8),
+                        VideoProgressIndicator(_controller, allowScrubbing: true),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: Icon(_controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                                  onPressed: () {
+                                    setState(() {
+                                      _controller.value.isPlaying ? _controller.pause() : _controller.play();
+                                    });
+                                  },
+                                ),
+                                Text(
+                                  '${_fmtDuration(_controller.value.position)} / ${_fmtDuration(_controller.value.duration)}',
+                                  style: AppTheme.tabularNumber(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('再生速度: ', style: TextStyle(fontSize: 12)),
+                                DropdownButton<double>(
+                                  value: _playbackSpeed,
+                                  isDense: true,
+                                  items: const [
+                                    DropdownMenuItem(value: 0.25, child: Text('0.25x (超スロー)', style: TextStyle(fontSize: 12))),
+                                    DropdownMenuItem(value: 0.5, child: Text('0.5x (スロー)', style: TextStyle(fontSize: 12))),
+                                    DropdownMenuItem(value: 0.75, child: Text('0.75x', style: TextStyle(fontSize: 12))),
+                                    DropdownMenuItem(value: 1.0, child: Text('1.0x (標準)', style: TextStyle(fontSize: 12))),
+                                    DropdownMenuItem(value: 1.5, child: Text('1.5x', style: TextStyle(fontSize: 12))),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(() => _playbackSpeed = v);
+                                      _controller.setPlaybackSpeed(v);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),

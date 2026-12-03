@@ -37,20 +37,22 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('ゲスト選手（助っ人・未登録選手）追加'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: numCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '背番号（0〜99）'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: '選手名 *', hintText: '例: 佐藤 健太'),
-            ),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: numCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '背番号（0〜99）'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: '選手名 *', hintText: '例: 佐藤 健太'),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
@@ -125,246 +127,284 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
     }
 
     final membersAsync = ref.watch(teamMembersListProvider(currentTeam.teamId));
+    final isNarrow = MediaQuery.of(context).size.width < 400;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('オフィシャル計測・事前設定'),
+        title: Text(isNarrow ? 'オフィシャル設定' : 'オフィシャル計測・事前設定'),
         actions: [
           TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
             onPressed: () => context.push('/official/history'),
-            icon: const Icon(Icons.history, color: AppColors.accentOrange),
-            label: const Text('試合履歴・PDF出力'),
+            icon: const Icon(Icons.history, color: AppColors.accentOrange, size: 20),
+            label: Text(isNarrow ? '履歴' : '試合履歴・PDF出力', style: const TextStyle(fontSize: 13)),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
-      body: membersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('メンバー読み込みエラー: $e')),
-        data: (members) {
-          final playerMembers = members.where((m) => m.isPlayer).toList();
-          if (!_initializedMembers && members.isNotEmpty) {
-            _initializedMembers = true;
-            for (int i = 0; i < playerMembers.length; i++) {
-              _selectedUserIds.add(playerMembers[i].userId);
-              if (i < 5) _starterUserIds.add(playerMembers[i].userId);
+      body: SafeArea(
+        child: membersAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Text('メンバー読み込みエラー: $e', textAlign: TextAlign.center),
+            ),
+          ),
+          data: (members) {
+            final playerMembers = members.where((m) => m.isPlayer).toList();
+            if (!_initializedMembers && members.isNotEmpty) {
+              _initializedMembers = true;
+              for (int i = 0; i < playerMembers.length; i++) {
+                _selectedUserIds.add(playerMembers[i].userId);
+                if (i < 5) _starterUserIds.add(playerMembers[i].userId);
+              }
             }
-          }
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 1. 試合ルール＆対戦相手設定
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('1. 試合ルール・対戦カード設定', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _opponentCtrl,
-                              decoration: InputDecoration(
-                                labelText: '対戦相手チーム名',
-                                prefixIcon: const Icon(Icons.shield_outlined),
-                                suffixText: 'vs ${currentTeam.teamName}',
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(isNarrow ? 12 : 16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. 試合ルール＆対戦相手設定
+                      Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(isNarrow ? 14 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('1. 試合ルール・対戦カード設定', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _opponentCtrl,
+                                decoration: InputDecoration(
+                                  labelText: '対戦相手チーム名',
+                                  prefixIcon: const Icon(Icons.shield_outlined),
+                                  suffixText: isNarrow ? null : 'vs ${currentTeam.teamName}',
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 14),
-                            const Text('競技ルールプリセット', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ChoiceChip(
-                                  label: const Text('FIBA一般・中高大（10分×4Q / 24秒）'),
-                                  selected: _selectedRuleType == 'fiba',
-                                  onSelected: (_) => setState(() => _selectedRuleType = 'fiba'),
-                                ),
-                                ChoiceChip(
-                                  label: const Text('ミニバス（6分×4Q / 24秒）'),
-                                  selected: _selectedRuleType == 'mini',
-                                  onSelected: (_) => setState(() => _selectedRuleType = 'mini'),
-                                ),
-                                ChoiceChip(
-                                  label: const Text('3x3（10分1本・21点先取 / 12秒）'),
-                                  selected: _selectedRuleType == '3x3',
-                                  onSelected: (_) => setState(() => _selectedRuleType = '3x3'),
-                                ),
-                              ],
-                            ),
-                          ],
+                              const SizedBox(height: 14),
+                              const Text('競技ルールプリセット', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('FIBA一般・中高大（10分×4Q / 24秒）', style: TextStyle(fontSize: 12)),
+                                    selected: _selectedRuleType == 'fiba',
+                                    onSelected: (_) => setState(() => _selectedRuleType = 'fiba'),
+                                  ),
+                                  ChoiceChip(
+                                    label: const Text('ミニバス（6分×4Q / 24秒）', style: TextStyle(fontSize: 12)),
+                                    selected: _selectedRuleType == 'mini',
+                                    onSelected: (_) => setState(() => _selectedRuleType = 'mini'),
+                                  ),
+                                  ChoiceChip(
+                                    label: const Text('3x3（10分1本・21点先取 / 12秒）', style: TextStyle(fontSize: 12)),
+                                    selected: _selectedRuleType == '3x3',
+                                    onSelected: (_) => setState(() => _selectedRuleType = '3x3'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-                    // 2. 出場ロスター・スターター選抜（個人スタッツ記録対象）
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('2. 出場メンバー・スターター選抜', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                      Text(
-                                        '出場: ${_selectedUserIds.length}名  /  スターター: ${_starterUserIds.length}名',
-                                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                                      ),
-                                    ],
+                      // 2. 出場ロスター・スターター選抜（個人スタッツ記録対象）
+                      Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(isNarrow ? 14 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text('2. 出場メンバー・スターター選抜', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                        Text(
+                                          '出場: ${_selectedUserIds.length}名  /  スターター: ${_starterUserIds.length}名',
+                                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    ),
+                                    onPressed: _addGuestPlayerDialog,
+                                    icon: const Icon(Icons.person_add_alt_1, size: 17),
+                                    label: const Text('ゲスト追加', style: TextStyle(fontSize: 12.5)),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 20),
+                              if (playerMembers.isEmpty && _guestPlayers.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    '選手（プレイヤー）権限のメンバーが登録されていません。右上の「ゲスト追加」から出場選手を追加してください。',
+                                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                                   ),
                                 ),
-                                OutlinedButton.icon(
-                                  onPressed: _addGuestPlayerDialog,
-                                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                                  label: const Text('ゲスト追加'),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 20),
-                            if (playerMembers.isEmpty && _guestPlayers.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  '選手（プレイヤー）権限のメンバーが登録されていません。右上の「ゲスト追加」から出場選手を追加してください。',
-                                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-                                ),
-                              ),
-                            ...playerMembers.map((m) {
-                              final isSelected = _selectedUserIds.contains(m.userId);
-                              final isStarter = _starterUserIds.contains(m.userId);
-                              return CheckboxListTile(
-                                value: isSelected,
-                                onChanged: (val) {
-                                  setState(() {
-                                    if (val == true) {
-                                      _selectedUserIds.add(m.userId);
-                                    } else {
-                                      _selectedUserIds.remove(m.userId);
-                                      _starterUserIds.remove(m.userId);
-                                    }
-                                  });
-                                },
-                                title: Text(m.displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text(m.roleDescription, style: const TextStyle(fontSize: 12)),
-                                controlAffinity: ListTileControlAffinity.leading,
-                                activeColor: AppColors.primaryNavy,
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                selected: isSelected,
-                                selectedTileColor: AppColors.primaryNavy.withValues(alpha: 0.03),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                secondary: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 40,
-                                      height: 40,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isSelected ? AppColors.primaryNavy : AppColors.border,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        '#${m.uniformNumber ?? 0}',
-                                        style: AppTheme.tabularNumber(fontSize: 13, color: Colors.white),
-                                      ),
-                                    ),
-                                    if (isSelected) ...[
-                                      const SizedBox(width: 6),
-                                      ChoiceChip(
-                                        label: Text(isStarter ? '先発' : 'ベンチ', style: const TextStyle(fontSize: 11)),
-                                        selected: isStarter,
-                                        selectedColor: AppColors.accentOrange.withValues(alpha: 0.2),
-                                        onSelected: (v) {
-                                          setState(() {
-                                            if (v) {
-                                              _starterUserIds.add(m.userId);
-                                            } else {
-                                              _starterUserIds.remove(m.userId);
-                                            }
-                                          });
-                                        },
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              );
-                            }),
-                            if (_guestPlayers.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.only(top: 8, bottom: 4),
-                                child: Text('追加ゲスト選手', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
-                              ),
-                              ..._guestPlayers.map((g) {
-                                final isSelected = _selectedUserIds.contains(g.userId);
+                              ...playerMembers.map((m) {
+                                final isSelected = _selectedUserIds.contains(m.userId);
+                                final isStarter = _starterUserIds.contains(m.userId);
                                 return CheckboxListTile(
                                   value: isSelected,
                                   onChanged: (val) {
                                     setState(() {
                                       if (val == true) {
-                                        _selectedUserIds.add(g.userId);
+                                        _selectedUserIds.add(m.userId);
                                       } else {
-                                        _selectedUserIds.remove(g.userId);
-                                        _starterUserIds.remove(g.userId);
+                                        _selectedUserIds.remove(m.userId);
+                                        _starterUserIds.remove(m.userId);
                                       }
                                     });
                                   },
-                                  secondary: Container(
-                                    width: 40,
-                                    height: 40,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accentOrange,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text('#${g.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 13, color: Colors.white)),
-                                  ),
-                                  title: Text(g.playerName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                  subtitle: const Text('ゲスト選手', style: TextStyle(fontSize: 12)),
+                                  title: Text(m.displayName, style: const TextStyle(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                                  subtitle: Text(m.roleDescription, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis),
                                   controlAffinity: ListTileControlAffinity.leading,
+                                  activeColor: AppColors.primaryNavy,
                                   contentPadding: EdgeInsets.zero,
                                   dense: true,
+                                  selected: isSelected,
+                                  selectedTileColor: AppColors.primaryNavy.withValues(alpha: 0.03),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  secondary: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: isSelected ? AppColors.primaryNavy : AppColors.border,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          '#${m.uniformNumber ?? 0}',
+                                          style: AppTheme.tabularNumber(fontSize: 12.5, color: Colors.white),
+                                        ),
+                                      ),
+                                      if (isSelected) ...[
+                                        const SizedBox(width: 6),
+                                        ChoiceChip(
+                                          label: Text(isStarter ? '先発' : 'ベンチ', style: const TextStyle(fontSize: 11)),
+                                          selected: isStarter,
+                                          selectedColor: AppColors.accentOrange.withValues(alpha: 0.2),
+                                          onSelected: (v) {
+                                            setState(() {
+                                              if (v) {
+                                                _starterUserIds.add(m.userId);
+                                              } else {
+                                                _starterUserIds.remove(m.userId);
+                                              }
+                                            });
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 );
                               }),
+                              if (_guestPlayers.isNotEmpty) ...[
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8, bottom: 4),
+                                  child: Text('追加ゲスト選手', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+                                ),
+                                ..._guestPlayers.map((g) {
+                                  final isSelected = _selectedUserIds.contains(g.userId);
+                                  final isStarter = _starterUserIds.contains(g.userId);
+                                  return CheckboxListTile(
+                                    value: isSelected,
+                                    onChanged: (val) {
+                                      setState(() {
+                                        if (val == true) {
+                                          _selectedUserIds.add(g.userId);
+                                        } else {
+                                          _selectedUserIds.remove(g.userId);
+                                          _starterUserIds.remove(g.userId);
+                                        }
+                                      });
+                                    },
+                                    secondary: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 38,
+                                          height: 38,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: AppColors.accentOrange,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text('#${g.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12.5, color: Colors.white)),
+                                        ),
+                                        if (isSelected) ...[
+                                          const SizedBox(width: 6),
+                                          ChoiceChip(
+                                            label: Text(isStarter ? '先発' : 'ベンチ', style: const TextStyle(fontSize: 11)),
+                                            selected: isStarter,
+                                            selectedColor: AppColors.accentOrange.withValues(alpha: 0.2),
+                                            onSelected: (v) {
+                                              setState(() {
+                                                if (v) {
+                                                  _starterUserIds.add(g.userId);
+                                                } else {
+                                                  _starterUserIds.remove(g.userId);
+                                                }
+                                              });
+                                            },
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    title: Text(g.playerName, style: const TextStyle(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                                    subtitle: const Text('ゲスト選手', style: TextStyle(fontSize: 12)),
+                                    controlAffinity: ListTileControlAffinity.leading,
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                  );
+                                }),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 18),
+                      const SizedBox(height: 18),
 
-                    // 3. 計測開始ボタン
-                    SizedBox(
-                      height: 54,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentOrange, foregroundColor: Colors.white),
-                        onPressed: () => _startLiveGame(members),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 28),
-                        label: const Text('オフィシャル・スタッツ計測を開始する', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      // 3. 計測開始ボタン
+                      SizedBox(
+                        height: 54,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentOrange, foregroundColor: Colors.white),
+                          onPressed: () => _startLiveGame(members),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 28),
+                          label: const Text('オフィシャル・スタッツ計測を開始する', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold)),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

@@ -74,6 +74,7 @@ class AdminConsoleScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final teamsAsync = ref.watch(adminAllTeamsProvider);
+    final isNarrow = MediaQuery.of(context).size.width < 400;
 
     return Scaffold(
       appBar: AppBar(
@@ -89,113 +90,125 @@ class AdminConsoleScreen extends ConsumerWidget {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
-                  ref.read(selectedTeamIdProvider.notifier).state = null;
-                  await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
-                  ref.read(selectedTeamIdProvider.notifier).state = null;
-                  await Supabase.instance.client.auth.signOut();
+              ref.read(selectedTeamIdProvider.notifier).state = null;
+              await Supabase.instance.client.auth.signOut();
               if (context.mounted) context.go('/login');
             },
           ),
         ],
       ),
-      body: teamsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('データ取得エラー: $e')),
-        data: (teams) {
-          final totalStorageMb = teams.fold<double>(0, (sum, t) => sum + t.storageUsedMb);
-          final suspendedCount = teams.where((t) => t.isSuspended).length;
+      body: SafeArea(
+        child: teamsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Text('データ取得エラー: $e', textAlign: TextAlign.center),
+            ),
+          ),
+          data: (teams) {
+            final totalStorageMb = teams.fold<double>(0, (sum, t) => sum + t.storageUsedMb);
+            final suspendedCount = teams.where((t) => t.isSuspended).length;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 全体サマリーカード
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        _StatBox(label: '登録チーム総数', value: '${teams.length} チーム', color: AppColors.primaryNavy),
-                        _StatBox(label: '総ストレージ使用量', value: '${totalStorageMb.toStringAsFixed(1)} MB', color: AppColors.secondaryBlue),
-                        _StatBox(label: '停止中チーム数', value: '$suspendedCount チーム', color: AppColors.danger),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('全登録チーム管理一覧', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 12),
-                            if (teams.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Center(child: Text('登録されているチームはありません')),
-                              )
-                            else
-                              ListView.separated(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: teams.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
-                                itemBuilder: (context, index) {
-                                  final t = teams[index];
-                                  return ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-                                    leading: CircleAvatar(
-                                      backgroundColor: t.isSuspended ? AppColors.danger : AppColors.success,
-                                      child: Icon(t.isSuspended ? Icons.block : Icons.check, color: Colors.white),
-                                    ),
-                                    title: Text(
-                                      t.name,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        decoration: t.isSuspended ? TextDecoration.lineThrough : null,
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(isNarrow ? 12 : 16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cardWidth = constraints.maxWidth > 680
+                              ? (constraints.maxWidth - 24) / 3
+                              : (constraints.maxWidth > 440 ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth);
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _StatBox(width: cardWidth, label: '登録チーム総数', value: '${teams.length} チーム', color: AppColors.primaryNavy),
+                              _StatBox(width: cardWidth, label: '総ストレージ使用量', value: '${totalStorageMb.toStringAsFixed(1)} MB', color: AppColors.secondaryBlue),
+                              _StatBox(width: cardWidth, label: '停止中チーム数', value: '$suspendedCount チーム', color: AppColors.danger),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(isNarrow ? 12 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('全登録チーム管理一覧', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 12),
+                              if (teams.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Center(child: Text('登録されているチームはありません')),
+                                )
+                              else
+                                ListView.separated(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: teams.length,
+                                  separatorBuilder: (_, __) => const Divider(height: 1),
+                                  itemBuilder: (context, index) {
+                                    final t = teams[index];
+                                    return ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                                      leading: CircleAvatar(
+                                        backgroundColor: t.isSuspended ? AppColors.danger : AppColors.success,
+                                        child: Icon(t.isSuspended ? Icons.block : Icons.check, color: Colors.white),
                                       ),
-                                    ),
-                                    subtitle: Text(
-                                      'ストレージ: ${t.storageUsedMb.toStringAsFixed(1)} / 200.0 MB  |  ステータス: ${t.isSuspended ? "停止中" : "稼働中"}',
-                                      style: AppTheme.tabularNumber(fontSize: 12, color: AppColors.textMuted),
-                                    ),
-                                    trailing: Switch(
-                                      value: !t.isSuspended,
-                                      activeThumbColor: AppColors.success,
-                                      onChanged: (_) => _toggleSuspend(context, ref, t),
-                                    ),
-                                  );
-                                },
-                              ),
-                          ],
+                                      title: Text(
+                                        t.name,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          decoration: t.isSuspended ? TextDecoration.lineThrough : null,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        'ストレージ: ${t.storageUsedMb.toStringAsFixed(1)} / 200.0 MB\nステータス: ${t.isSuspended ? "停止中" : "稼働中"}',
+                                        style: AppTheme.tabularNumber(fontSize: 12, color: AppColors.textMuted),
+                                      ),
+                                      trailing: Switch(
+                                        value: !t.isSuspended,
+                                        activeThumbColor: AppColors.success,
+                                        onChanged: (_) => _toggleSuspend(context, ref, t),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 }
 
 class _StatBox extends StatelessWidget {
+  final double width;
   final String label;
   final String value;
   final Color color;
 
-  const _StatBox({required this.label, required this.value, required this.color});
+  const _StatBox({required this.width, required this.label, required this.value, required this.color});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 220,
+      width: width,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(16),

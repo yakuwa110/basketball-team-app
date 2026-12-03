@@ -91,31 +91,33 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.of(context).size.width < 400;
+
     return Scaffold(
       backgroundColor: AppColors.primaryNavy,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(isNarrow ? 16 : 24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Card(
                 elevation: 4,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Padding(
-                  padding: const EdgeInsets.all(28),
+                  padding: EdgeInsets.all(isNarrow ? 20 : 28),
                   child: Form(
                     key: _formKey,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.sports_basketball, size: 52, color: AppColors.accentOrange),
+                        Icon(Icons.sports_basketball, size: isNarrow ? 44 : 52, color: AppColors.accentOrange),
                         const SizedBox(height: 12),
                         Text(
                           _isSignUp ? '新規アカウント登録' : 'チーム管理ログイン',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
+                          style: TextStyle(fontSize: isNarrow ? 20 : 22, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
                         ),
                         const SizedBox(height: 6),
                         const Text('Court-Side Clarity', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
@@ -172,6 +174,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           onPressed: _isLoading ? null : () => setState(() { _isSignUp = !_isSignUp; _errorMessage = null; }),
                           child: Text(
                             _isSignUp ? '既にアカウントをお持ちの方はこちら（ログイン）' : '初めての方はこちら（新規登録）',
+                            textAlign: TextAlign.center,
                             style: const TextStyle(color: AppColors.primaryNavy, fontWeight: FontWeight.w600),
                           ),
                         ),

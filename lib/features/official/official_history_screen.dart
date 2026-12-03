@@ -30,7 +30,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
     final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(game.playedAt.toLocal());
     final rule = GameRuleConfig.fromJson(jsonDecode(game.ruleConfigJson) as Map<String, dynamic>);
 
-    // チーム合計スタッツ計算
     int totPts = 0, tot2M = 0, tot2A = 0, tot3M = 0, tot3A = 0, totFtM = 0, totFtA = 0;
     int totOreb = 0, totDreb = 0, totStl = 0, totTo = 0, totPf = 0;
     for (final p in log.playerStats) {
@@ -55,7 +54,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
     final homeQRow = [teamName, ...log.homeQuarterScores.map((e) => '$e'), '${game.homeScore}'];
     final awayQRow = [game.opponentName, ...log.awayQuarterScores.map((e) => '$e'), '${game.awayScore}'];
 
-    // ランニングスコア抜粋（得点イベントのみ）
     final scoringEvents = log.playByPlay.where((e) => e.points > 0).toList();
 
     pdf.addPage(
@@ -63,7 +61,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
         pageFormat: PdfPageFormat.a4.landscape,
         margin: const pw.EdgeInsets.all(24),
         build: (context) => [
-          // ヘッダータイトル
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -79,8 +76,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
             ),
           ),
           pw.SizedBox(height: 10),
-
-          // 1. スコアサマリー＆クォーター別得点表
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
@@ -127,8 +122,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
             ],
           ),
           pw.SizedBox(height: 12),
-
-          // 3. 個人スタッツ・ボックススコア一覧表
           pw.Text('3. 個人スタッツ・ボックススコア（$teamName）', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 4),
           pw.TableHelper.fromTextArray(
@@ -176,7 +169,6 @@ class OfficialHistoryScreen extends ConsumerWidget {
             cellStyle: const pw.TextStyle(fontSize: 7.5),
             cellAlignment: pw.Alignment.center,
           ),
-
           if (scoringEvents.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text('4. ランニングスコア推移（得点ログ）', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
@@ -239,7 +231,7 @@ class OfficialHistoryScreen extends ConsumerWidget {
     ];
 
     final csvStr = const ListToCsvConverter().convert(rows);
-    final bytes = Uint8List.fromList(utf8.encode('\uFEFF$csvStr')); // Excel文字化け防止BOM付きUTF-8
+    final bytes = Uint8List.fromList(utf8.encode('\uFEFF$csvStr'));
     final fileName = 'CourtSide_Stats_${DateFormat('yyyyMMdd_HHmm').format(game.playedAt.toLocal())}.csv';
 
     await Share.shareXFiles([XFile.fromData(bytes, name: fileName, mimeType: 'text/csv')], text: '$teamName vs ${game.opponentName} スタッツCSV');
@@ -256,151 +248,164 @@ class OfficialHistoryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('試合スコア履歴・個人スタッツ'),
       ),
-      body: gamesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('試合履歴の読み込みに失敗しました: $e')),
-        data: (games) {
-          if (games.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.scoreboard_outlined, size: 64, color: AppColors.textMuted),
-                    SizedBox(height: 12),
-                    Text('まだ保存された試合記録がありません', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 6),
-                    Text('オフィシャル計測画面から試合を記録・保存するとここに表示されます。', style: TextStyle(color: AppColors.textMuted)),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: games.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final game = games[index];
-              final log = ParsedGameLog.fromJsonString(game.gameLogJson);
-              final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(game.playedAt.toLocal());
-              final isWin = game.homeScore > game.awayScore;
-
-              return Card(
-                child: ExpansionTile(
-                  initiallyExpanded: index == 0,
-                  leading: CircleAvatar(
-                    backgroundColor: isWin ? AppColors.success : (game.homeScore == game.awayScore ? AppColors.secondaryBlue : AppColors.textMuted),
-                    child: Text(isWin ? 'WIN' : (game.homeScore == game.awayScore ? 'TIE' : 'LOSE'), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                  ),
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '$teamName  ${game.homeScore} - ${game.awayScore}  ${game.opponentName}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
-                        ),
+      body: SafeArea(
+        child: gamesAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Text('試合履歴の読み込みに失敗しました: $e', textAlign: TextAlign.center),
+            ),
+          ),
+          data: (games) {
+            if (games.isEmpty) {
+              return Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.scoreboard_outlined, size: 64, color: AppColors.textMuted),
+                      SizedBox(height: 12),
+                      Text('まだ保存された試合記録がありません', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                      SizedBox(height: 6),
+                      Text(
+                        'オフィシャル計測画面から試合を記録・保存するとここに表示されます。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textMuted),
                       ),
-                      if (game.isDirty)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 6),
-                          child: Icon(Icons.cloud_upload_outlined, size: 16, color: AppColors.warning),
-                        ),
                     ],
                   ),
-                  subtitle: Text('$dateStr  |  出場 ${log.playerStats.length}名', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                  trailing: canEdit
-                      ? IconButton(
-                          tooltip: '削除',
-                          icon: const Icon(Icons.delete_outline, color: AppColors.danger),
-                          onPressed: () => deleteGameRecord(ref.read(appDatabaseProvider), game.id),
-                        )
-                      : null,
-                  children: [
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 出力アクションボタン
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            children: [
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryNavy, foregroundColor: Colors.white),
-                                onPressed: () async {
-                                  await Printing.layoutPdf(
-                                    onLayout: (_) => _buildOfficialStylePdf(game, teamName, log),
-                                    name: 'CourtSide_ScoreReport_${DateFormat('yyyyMMdd').format(game.playedAt.toLocal())}.pdf',
-                                  );
-                                },
-                                icon: const Icon(Icons.picture_as_pdf, size: 18),
-                                label: const Text('公式風スコアシート＆スタッツ PDF出力'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () => _exportCsv(context, game, teamName, log),
-                                icon: const Icon(Icons.table_view, size: 18),
-                                label: const Text('個人スタッツ CSV出力'),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
+                ),
+              );
+            }
 
-                          // 個人スタッツ・ボックススコア表
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: DataTable(
-                              columnSpacing: 14,
-                              headingRowColor: WidgetStateProperty.all(AppColors.surfaceLight),
-                              columns: const [
-                                DataColumn(label: Text('No.')),
-                                DataColumn(label: Text('選手名')),
-                                DataColumn(label: Text('PTS'), numeric: true),
-                                DataColumn(label: Text('FG (M/A)'), numeric: true),
-                                DataColumn(label: Text('FG%'), numeric: true),
-                                DataColumn(label: Text('2P (M/A)'), numeric: true),
-                                DataColumn(label: Text('2P%'), numeric: true),
-                                DataColumn(label: Text('3P (M/A)'), numeric: true),
-                                DataColumn(label: Text('3P%'), numeric: true),
-                                DataColumn(label: Text('FT (M/A)'), numeric: true),
-                                DataColumn(label: Text('REB (O/D)'), numeric: true),
-                                DataColumn(label: Text('STL'), numeric: true),
-                                DataColumn(label: Text('TO'), numeric: true),
-                                DataColumn(label: Text('PF'), numeric: true),
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: games.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final game = games[index];
+                    final log = ParsedGameLog.fromJsonString(game.gameLogJson);
+                    final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(game.playedAt.toLocal());
+                    final isWin = game.homeScore > game.awayScore;
+
+                    return Card(
+                      child: ExpansionTile(
+                        initiallyExpanded: index == 0,
+                        leading: CircleAvatar(
+                          backgroundColor: isWin ? AppColors.success : (game.homeScore == game.awayScore ? AppColors.secondaryBlue : AppColors.textMuted),
+                          child: Text(isWin ? 'WIN' : (game.homeScore == game.awayScore ? 'TIE' : 'LOSE'), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '$teamName  ${game.homeScore} - ${game.awayScore}  ${game.opponentName}',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+                              ),
+                            ),
+                            if (game.isDirty)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: Icon(Icons.cloud_upload_outlined, size: 16, color: AppColors.warning),
+                              ),
+                          ],
+                        ),
+                        subtitle: Text('$dateStr  |  出場 ${log.playerStats.length}名', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                        trailing: canEdit
+                            ? IconButton(
+                                tooltip: '削除',
+                                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                                onPressed: () => deleteGameRecord(ref.read(appDatabaseProvider), game.id),
+                              )
+                            : null,
+                        children: [
+                          const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryNavy, foregroundColor: Colors.white),
+                                      onPressed: () async {
+                                        await Printing.layoutPdf(
+                                          onLayout: (_) => _buildOfficialStylePdf(game, teamName, log),
+                                          name: 'CourtSide_ScoreReport_${DateFormat('yyyyMMdd').format(game.playedAt.toLocal())}.pdf',
+                                        );
+                                      },
+                                      icon: const Icon(Icons.picture_as_pdf, size: 18),
+                                      label: const Text('公式風スコアシート＆スタッツ PDF出力'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: () => _exportCsv(context, game, teamName, log),
+                                      icon: const Icon(Icons.table_view, size: 18),
+                                      label: const Text('個人スタッツ CSV出力'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: DataTable(
+                                    columnSpacing: 14,
+                                    headingRowColor: WidgetStateProperty.all(AppColors.surfaceLight),
+                                    columns: const [
+                                      DataColumn(label: Text('No.')),
+                                      DataColumn(label: Text('選手名')),
+                                      DataColumn(label: Text('PTS'), numeric: true),
+                                      DataColumn(label: Text('FG (M/A)'), numeric: true),
+                                      DataColumn(label: Text('FG%'), numeric: true),
+                                      DataColumn(label: Text('2P (M/A)'), numeric: true),
+                                      DataColumn(label: Text('2P%'), numeric: true),
+                                      DataColumn(label: Text('3P (M/A)'), numeric: true),
+                                      DataColumn(label: Text('3P%'), numeric: true),
+                                      DataColumn(label: Text('FT (M/A)'), numeric: true),
+                                      DataColumn(label: Text('REB (O/D)'), numeric: true),
+                                      DataColumn(label: Text('STL'), numeric: true),
+                                      DataColumn(label: Text('TO'), numeric: true),
+                                      DataColumn(label: Text('PF'), numeric: true),
+                                    ],
+                                    rows: log.playerStats.map((p) {
+                                      return DataRow(cells: [
+                                        DataCell(Text('#${p.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12))),
+                                        DataCell(Text(p.playerName, style: const TextStyle(fontWeight: FontWeight.bold))),
+                                        DataCell(Text('${p.points}', style: AppTheme.tabularNumber(fontSize: 13, color: AppColors.primaryNavy))),
+                                        DataCell(Text('${p.fgMade}/${p.fgAttempted}')),
+                                        DataCell(Text('${p.fgPct.toStringAsFixed(0)}%')),
+                                        DataCell(Text('${p.fg2Made}/${p.fg2Attempted}')),
+                                        DataCell(Text('${p.fg2Pct.toStringAsFixed(0)}%')),
+                                        DataCell(Text('${p.fg3Made}/${p.fg3Attempted}')),
+                                        DataCell(Text('${p.fg3Pct.toStringAsFixed(0)}%')),
+                                        DataCell(Text('${p.ftMade}/${p.ftAttempted}')),
+                                        DataCell(Text('${p.totalRebounds} (${p.oreb}/${p.dreb})')),
+                                        DataCell(Text('${p.stl}')),
+                                        DataCell(Text('${p.to}')),
+                                        DataCell(Text('${p.pf}')),
+                                      ]);
+                                    }).toList(),
+                                  ),
+                                ),
                               ],
-                              rows: log.playerStats.map((p) {
-                                return DataRow(cells: [
-                                  DataCell(Text('#${p.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12))),
-                                  DataCell(Text(p.playerName, style: const TextStyle(fontWeight: FontWeight.bold))),
-                                  DataCell(Text('${p.points}', style: AppTheme.tabularNumber(fontSize: 13, color: AppColors.primaryNavy))),
-                                  DataCell(Text('${p.fgMade}/${p.fgAttempted}')),
-                                  DataCell(Text('${p.fgPct.toStringAsFixed(0)}%')),
-                                  DataCell(Text('${p.fg2Made}/${p.fg2Attempted}')),
-                                  DataCell(Text('${p.fg2Pct.toStringAsFixed(0)}%')),
-                                  DataCell(Text('${p.fg3Made}/${p.fg3Attempted}')),
-                                  DataCell(Text('${p.fg3Pct.toStringAsFixed(0)}%')),
-                                  DataCell(Text('${p.ftMade}/${p.ftAttempted}')),
-                                  DataCell(Text('${p.totalRebounds} (${p.oreb}/${p.dreb})')),
-                                  DataCell(Text('${p.stl}')),
-                                  DataCell(Text('${p.to}')),
-                                  DataCell(Text('${p.pf}')),
-                                ]);
-                              }).toList(),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              );
-            },
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }

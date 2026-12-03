@@ -47,9 +47,6 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
     context.push(canEdit ? '/tactics/editor' : '/tactics/editor?readonly=1', extra: target);
   }
 
-  // --------------------------------------------------------------------------
-  // ダイアログ：練習メニュー作成・編集（複数カテゴリ選択対応）
-  // --------------------------------------------------------------------------
   Future<void> _openMenuEditorDialog({
     LocalPracticeMenusData? existing,
     required List<LocalTactic> tactics,
@@ -88,10 +85,12 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text('カテゴリ（複数選択可）*', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      const SizedBox(width: 8),
                       Text(
                         '選択中: ${selectedCategories.length}個',
                         style: const TextStyle(fontSize: 11.5, color: AppColors.primaryNavy, fontWeight: FontWeight.w600),
@@ -128,23 +127,23 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                         child: TextField(
                           controller: durationCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: '目安時間(分)'),
+                          decoration: const InputDecoration(labelText: '時間(分)'),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
                           controller: playersCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: '必要人数'),
+                          decoration: const InputDecoration(labelText: '人数'),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
                           controller: courtCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'コート面数'),
+                          decoration: const InputDecoration(labelText: 'コート数'),
                         ),
                       ),
                     ],
@@ -152,6 +151,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String?>(
                     initialValue: linkedTacticId,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: '連携する作戦板（任意）',
                       prefixIcon: Icon(Icons.sports_basketball, size: 18),
@@ -213,9 +213,6 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
     );
   }
 
-  // --------------------------------------------------------------------------
-  // ダイアログ：練習日程・タイムテーブル作成・編集
-  // --------------------------------------------------------------------------
   Future<void> _openScheduleEditorDialog({
     LocalPracticeSchedule? existing,
     required List<LocalPracticeMenusData> menus,
@@ -250,7 +247,10 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         OutlinedButton.icon(
                           onPressed: () async {
@@ -272,7 +272,6 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                           icon: const Icon(Icons.calendar_today, size: 16),
                           label: Text(DateFormat('yyyy/MM/dd (E)', 'ja').format(selectedDate)),
                         ),
-                        const SizedBox(width: 12),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -292,12 +291,16 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                       decoration: const InputDecoration(labelText: '練習タイトル *', hintText: '例: 体育館全面練習・ディフェンス強化'),
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         const Text('タイムテーブル構成', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                         Wrap(
                           spacing: 6,
+                          runSpacing: 4,
                           children: [
                             if (menus.isNotEmpty)
                               ActionChip(
@@ -323,6 +326,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                                                   ],
                                                 ),
                                               ),
+                                              const SizedBox(width: 8),
                                               Text('${m.durationMin ?? 15}分', style: const TextStyle(color: AppColors.textMuted)),
                                             ],
                                           ),
@@ -406,6 +410,8 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                                 ),
                                 IconButton(
                                   tooltip: '時間変更・編集',
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(6),
                                   icon: const Icon(Icons.edit_outlined, size: 18),
                                   onPressed: () async {
                                     final editTitleCtrl = TextEditingController(text: item.title);
@@ -449,6 +455,8 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
                                 ),
                                 IconButton(
                                   tooltip: '削除',
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(6),
                                   icon: const Icon(Icons.close, size: 18, color: AppColors.danger),
                                   onPressed: () => setDialogState(() => items.removeAt(idx)),
                                 ),
@@ -508,7 +516,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           tabs: const [
-            Tab(icon: Icon(Icons.calendar_month), text: '練習日程・タイムテーブル'),
+            Tab(icon: Icon(Icons.calendar_month), text: '練習日程・時間割'),
             Tab(icon: Icon(Icons.fitness_center), text: '練習メニュー集'),
           ],
         ),
@@ -529,278 +537,326 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> with SingleTick
               label: Text(_tabController.index == 0 ? '練習日程を作成' : 'メニューを登録'),
             )
           : null,
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          // ==================================================================
-          // TAB 1: 練習日程・タイムテーブル一覧
-          // ==================================================================
-          schedulesAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('練習日程の読み込みに失敗しました: $e')),
-            data: (schedules) {
-              if (schedules.isEmpty) {
+      body: SafeArea(
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            schedulesAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Text('練習日程の読み込みに失敗しました: $e', textAlign: TextAlign.center),
+                ),
+              ),
+              data: (schedules) {
+                if (schedules.isEmpty) {
+                  return Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 96),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.event_available_outlined, size: 64, color: AppColors.textMuted),
+                          const SizedBox(height: 12),
+                          const Text('練習日程がまだ登録されていません', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 6),
+                          Text(
+                            canEdit
+                                ? '右下の「練習日程を作成」から練習日ごとの時間割を組み立てましょう。'
+                                : '監督または権限を持つメンバーが練習日程を作成するとここに表示されます。',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                final menus = menusAsync.valueOrNull ?? [];
                 return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                      itemCount: schedules.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final sched = schedules[index];
+                        final items = ScheduleMenuItem.decodeList(sched.itemsJson);
+                        final totalMin = items.fold<int>(0, (sum, e) => sum + e.durationMin);
+                        final dateStr = DateFormat('yyyy/MM/dd (E)', 'ja').format(sched.targetDate.toLocal());
+
+                        return Card(
+                          child: ExpansionTile(
+                            initiallyExpanded: index == 0,
+                            leading: Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryNavy,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    DateFormat('M/d').format(sched.targetDate.toLocal()),
+                                    style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
+                                  ),
+                                  Text(
+                                    DateFormat('E', 'ja').format(sched.targetDate.toLocal()),
+                                    style: const TextStyle(fontSize: 10, color: Colors.white70),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(child: Text(sched.title, style: const TextStyle(fontWeight: FontWeight.bold))),
+                                if (sched.isDirty)
+                                  const Padding(
+                                    padding: EdgeInsets.only(left: 6),
+                                    child: Icon(Icons.cloud_upload_outlined, size: 16, color: AppColors.warning),
+                                  ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              '$dateStr  |  全${items.length}項目（合計 $totalMin分）',
+                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                            ),
+                            trailing: canEdit
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: '編集',
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(6),
+                                        icon: const Icon(Icons.edit_outlined, size: 20),
+                                        onPressed: () => _openScheduleEditorDialog(
+                                          existing: sched,
+                                          menus: menus,
+                                          tactics: tactics,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: '削除',
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(6),
+                                        icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.danger),
+                                        onPressed: () => deletePracticeSchedule(ref.read(appDatabaseProvider), sched.id),
+                                      ),
+                                    ],
+                                  )
+                                : null,
+                            children: [
+                              const Divider(height: 1),
+                              if (items.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.all(14),
+                                  child: Text('タイムテーブル項目が未登録です', style: TextStyle(color: AppColors.textMuted)),
+                                )
+                              else
+                                ...items.asMap().entries.map((entry) {
+                                  final idx = entry.key;
+                                  final item = entry.value;
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 13,
+                                          backgroundColor: AppColors.accentOrange.withValues(alpha: 0.15),
+                                          child: Text('${idx + 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.accentOrange)),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${item.categoryLabel}  |  ${item.durationMin}分${item.note.isNotEmpty ? "\n${item.note}" : ""}',
+                                                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                              ),
+                                              if (item.linkedTacticId != null) ...[
+                                                const SizedBox(height: 6),
+                                                OutlinedButton.icon(
+                                                  style: OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                  ),
+                                                  onPressed: () => _openTacticBoardById(item.linkedTacticId!, tactics, canEdit),
+                                                  icon: const Icon(Icons.play_circle_outline, size: 15),
+                                                  label: const Text('連携作戦を確認', style: TextStyle(fontSize: 11.5)),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+
+            menusAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Text('メニューの読み込みに失敗しました: $e', textAlign: TextAlign.center),
+                ),
+              ),
+              data: (menus) {
+                final filtered = _selectedCategory == 'すべて'
+                    ? menus
+                    : menus.where((m) => parsePracticeCategories(m.category).contains(_selectedCategory)).toList();
+
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.event_available_outlined, size: 64, color: AppColors.textMuted),
-                        const SizedBox(height: 12),
-                        const Text('練習日程がまだ登録されていません', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 6),
-                        Text(
-                          canEdit
-                              ? '右下の「練習日程を作成」から練習日ごとの時間割を組み立てましょう。'
-                              : '監督または権限を持つメンバーが練習日程を作成するとここに表示されます。',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                        SizedBox(
+                          height: 52,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            children: ['すべて', ...kPracticeCategories].map((cat) {
+                              final selected = _selectedCategory == cat;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text(cat, style: const TextStyle(fontSize: 12)),
+                                  selected: selected,
+                                  onSelected: (_) => setState(() => _selectedCategory = cat),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        Expanded(
+                          child: filtered.isEmpty
+                              ? Center(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 96),
+                                    child: Text(
+                                      menus.isEmpty ? '練習メニューがまだ登録されていません' : '該当カテゴリのメニューはありません',
+                                      style: const TextStyle(color: AppColors.textMuted),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                                  itemCount: filtered.length,
+                                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                  itemBuilder: (context, index) {
+                                    final menu = filtered[index];
+                                    final cats = parsePracticeCategories(menu.category);
+                                    final linkedTactic = menu.linkedTacticId != null
+                                        ? tactics.where((t) => t.id == menu.linkedTacticId).firstOrNull
+                                        : null;
+
+                                    return Card(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 4,
+                                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                                    children: [
+                                                      ...cats.map((cat) => Container(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                            decoration: BoxDecoration(
+                                                              color: AppColors.primaryNavy.withValues(alpha: 0.1),
+                                                              borderRadius: BorderRadius.circular(6),
+                                                            ),
+                                                            child: Text(
+                                                              cat,
+                                                              style: const TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight: FontWeight.bold,
+                                                                color: AppColors.primaryNavy,
+                                                              ),
+                                                            ),
+                                                          )),
+                                                      Text(
+                                                        '目安 ${menu.durationMin ?? 15}分  |  ${menu.requiredPlayers}人〜  |  コート${menu.courtCount ?? 1}面',
+                                                        style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (canEdit) ...[
+                                                  IconButton(
+                                                    tooltip: '編集',
+                                                    constraints: const BoxConstraints(),
+                                                    padding: const EdgeInsets.all(6),
+                                                    icon: const Icon(Icons.edit_outlined, size: 19),
+                                                    onPressed: () => _openMenuEditorDialog(existing: menu, tactics: tactics),
+                                                  ),
+                                                  IconButton(
+                                                    tooltip: '削除',
+                                                    constraints: const BoxConstraints(),
+                                                    padding: const EdgeInsets.all(6),
+                                                    icon: const Icon(Icons.delete_outline, size: 19, color: AppColors.danger),
+                                                    onPressed: () => deletePracticeMenu(ref.read(appDatabaseProvider), menu.id),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(menu.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                            if (menu.memo.isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(menu.memo, style: const TextStyle(fontSize: 13, color: AppColors.textDark)),
+                                            ],
+                                            if (linkedTactic != null) ...[
+                                              const SizedBox(height: 10),
+                                              OutlinedButton.icon(
+                                                onPressed: () => _openTacticBoardById(linkedTactic.id, tactics, canEdit),
+                                                icon: const Icon(Icons.sports_basketball, size: 16, color: AppColors.accentOrange),
+                                                label: Text('連携作戦を開く: ${linkedTactic.title}', style: const TextStyle(fontSize: 12)),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
                       ],
                     ),
                   ),
                 );
-              }
-
-              final menus = menusAsync.valueOrNull ?? [];
-              return ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: schedules.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final sched = schedules[index];
-                  final items = ScheduleMenuItem.decodeList(sched.itemsJson);
-                  final totalMin = items.fold<int>(0, (sum, e) => sum + e.durationMin);
-                  final dateStr = DateFormat('yyyy/MM/dd (E)', 'ja').format(sched.targetDate.toLocal());
-
-                  return Card(
-                    child: ExpansionTile(
-                      initiallyExpanded: index == 0,
-                      leading: Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryNavy,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              DateFormat('M/d').format(sched.targetDate.toLocal()),
-                              style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
-                            ),
-                            Text(
-                              DateFormat('E', 'ja').format(sched.targetDate.toLocal()),
-                              style: const TextStyle(fontSize: 10, color: Colors.white70),
-                            ),
-                          ],
-                        ),
-                      ),
-                      title: Row(
-                        children: [
-                          Expanded(child: Text(sched.title, style: const TextStyle(fontWeight: FontWeight.bold))),
-                          if (sched.isDirty)
-                            const Padding(
-                              padding: EdgeInsets.only(left: 6),
-                              child: Icon(Icons.cloud_upload_outlined, size: 16, color: AppColors.warning),
-                            ),
-                        ],
-                      ),
-                      subtitle: Text(
-                        '$dateStr  |  全${items.length}項目（合計 $totalMin分）',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                      ),
-                      trailing: canEdit
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: '編集',
-                                  icon: const Icon(Icons.edit_outlined, size: 20),
-                                  onPressed: () => _openScheduleEditorDialog(
-                                    existing: sched,
-                                    menus: menus,
-                                    tactics: tactics,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: '削除',
-                                  icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.danger),
-                                  onPressed: () => deletePracticeSchedule(ref.read(appDatabaseProvider), sched.id),
-                                ),
-                              ],
-                            )
-                          : null,
-                      children: [
-                        const Divider(height: 1),
-                        if (items.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(14),
-                            child: Text('タイムテーブル項目が未登録です', style: TextStyle(color: AppColors.textMuted)),
-                          )
-                        else
-                          ...items.asMap().entries.map((entry) {
-                            final idx = entry.key;
-                            final item = entry.value;
-                            return ListTile(
-                              dense: true,
-                              leading: CircleAvatar(
-                                radius: 13,
-                                backgroundColor: AppColors.accentOrange.withValues(alpha: 0.15),
-                                child: Text('${idx + 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.accentOrange)),
-                              ),
-                              title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                              subtitle: Text(
-                                '${item.categoryLabel}  |  ${item.durationMin}分${item.note.isNotEmpty ? "\n${item.note}" : ""}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              trailing: item.linkedTacticId != null
-                                  ? OutlinedButton.icon(
-                                      onPressed: () => _openTacticBoardById(item.linkedTacticId!, tactics, canEdit),
-                                      icon: const Icon(Icons.play_circle_outline, size: 16),
-                                      label: const Text('作戦確認', style: TextStyle(fontSize: 11.5)),
-                                    )
-                                  : null,
-                            );
-                          }),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-
-          // ==================================================================
-          // TAB 2: 練習メニューライブラリ一覧（複数カテゴリバッジ＆検索対応）
-          // ==================================================================
-          menusAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('メニューの読み込みに失敗しました: $e')),
-            data: (menus) {
-              final filtered = _selectedCategory == 'すべて'
-                  ? menus
-                  : menus.where((m) => parsePracticeCategories(m.category).contains(_selectedCategory)).toList();
-
-              return Column(
-                children: [
-                  SizedBox(
-                    height: 52,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      children: ['すべて', ...kPracticeCategories].map((cat) {
-                        final selected = _selectedCategory == cat;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text(cat, style: const TextStyle(fontSize: 12)),
-                            selected: selected,
-                            onSelected: (_) => setState(() => _selectedCategory = cat),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  Expanded(
-                    child: filtered.isEmpty
-                        ? Center(
-                            child: Text(
-                              menus.isEmpty ? '練習メニューがまだ登録されていません' : '該当カテゴリのメニューはありません',
-                              style: const TextStyle(color: AppColors.textMuted),
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final menu = filtered[index];
-                              final cats = parsePracticeCategories(menu.category);
-                              final linkedTactic = menu.linkedTacticId != null
-                                  ? tactics.where((t) => t.id == menu.linkedTacticId).firstOrNull
-                                  : null;
-
-                              return Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Expanded(
-                                            child: Wrap(
-                                              spacing: 6,
-                                              runSpacing: 4,
-                                              crossAxisAlignment: WrapCrossAlignment.center,
-                                              children: [
-                                                ...cats.map((cat) => Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                      decoration: BoxDecoration(
-                                                        color: AppColors.primaryNavy.withValues(alpha: 0.1),
-                                                        borderRadius: BorderRadius.circular(6),
-                                                      ),
-                                                      child: Text(
-                                                        cat,
-                                                        style: const TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight: FontWeight.bold,
-                                                          color: AppColors.primaryNavy,
-                                                        ),
-                                                      ),
-                                                    )),
-                                                Text(
-                                                  '目安 ${menu.durationMin ?? 15}分  |  ${menu.requiredPlayers}人〜  |  コート${menu.courtCount ?? 1}面',
-                                                  style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          if (canEdit) ...[
-                                            IconButton(
-                                              tooltip: '編集',
-                                              icon: const Icon(Icons.edit_outlined, size: 19),
-                                              onPressed: () => _openMenuEditorDialog(existing: menu, tactics: tactics),
-                                            ),
-                                            IconButton(
-                                              tooltip: '削除',
-                                              icon: const Icon(Icons.delete_outline, size: 19, color: AppColors.danger),
-                                              onPressed: () => deletePracticeMenu(ref.read(appDatabaseProvider), menu.id),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(menu.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                      if (menu.memo.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(menu.memo, style: const TextStyle(fontSize: 13, color: AppColors.textDark)),
-                                      ],
-                                      if (linkedTactic != null) ...[
-                                        const SizedBox(height: 10),
-                                        OutlinedButton.icon(
-                                          onPressed: () => _openTacticBoardById(linkedTactic.id, tactics, canEdit),
-                                          icon: const Icon(Icons.sports_basketball, size: 16, color: AppColors.accentOrange),
-                                          label: Text('連携作戦を開く: ${linkedTactic.title}', style: const TextStyle(fontSize: 12)),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

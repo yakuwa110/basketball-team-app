@@ -9,7 +9,7 @@ import '../../main.dart';
 import '../team/team_provider.dart';
 import 'official_models.dart';
 
-/// SCR-10: オフィシャル計測・個人スタッツ記録画面（横画面対応）
+/// SCR-10: オフィシャル計測・個人スタッツ記録画面（縦画面・横画面・タブレット対応）
 class OfficialLiveScreen extends ConsumerStatefulWidget {
   final LiveGameInitArgs? initArgs;
   const OfficialLiveScreen({super.key, this.initArgs});
@@ -126,7 +126,7 @@ class _OfficialLiveScreenState extends ConsumerState<OfficialLiveScreen> {
   void _recordPlayerAction(String action) {
     if (_selectedPlayerId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先に左側のリストから選手を選択してください'), backgroundColor: AppColors.warning),
+        const SnackBar(content: Text('先にリストから選手を選択してください'), backgroundColor: AppColors.warning),
       );
       return;
     }
@@ -447,352 +447,508 @@ class _OfficialLiveScreenState extends ConsumerState<OfficialLiveScreen> {
     return '$m:$s';
   }
 
+  /// 中央クロック＆ショットクロックウィジェット
+  Widget _buildClockCapsule(String qLabel) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black45,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: _nextQuarter,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: AppColors.secondaryBlue, borderRadius: BorderRadius.circular(6)),
+              child: Text(qLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            onTap: _toggleClock,
+            child: Text(
+              _formatClock(_gameClockSec),
+              style: AppTheme.tabularNumber(fontSize: 24, color: _isRunning ? const Color(0xFF4ADE80) : Colors.white),
+            ),
+          ),
+          IconButton(
+            constraints: const BoxConstraints(),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            icon: Icon(_isRunning ? Icons.pause_circle_filled : Icons.play_circle_filled, color: AppColors.accentOrange, size: 26),
+            onPressed: _toggleClock,
+          ),
+          const SizedBox(width: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: _shotClockSec <= 5 ? AppColors.danger : Colors.black87,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              _shotClockSec.toString().padLeft(2, '0'),
+              style: AppTheme.tabularNumber(fontSize: 20, color: Colors.amberAccent),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                onTap: () => _resetShotClock(_rule.shotClockSec),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                  child: Text('${_rule.shotClockSec}s', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                ),
+              ),
+              if (_rule.offensiveReboundShotClockSec != _rule.shotClockSec) ...[
+                const SizedBox(height: 2),
+                InkWell(
+                  onTap: () => _resetShotClock(_rule.offensiveReboundShotClockSec),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                    child: Text('${_rule.offensiveReboundShotClockSec}s', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 上部スコアボード＆タイマーバー（スマホ縦画面では2段構成に自動切替）
+  Widget _buildScoreboard(String teamName, String qLabel, bool isMobilePortrait) {
+    if (isMobilePortrait) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        color: AppColors.primaryNavy,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: '戻る',
+                  constraints: const BoxConstraints(),
+                  padding: const EdgeInsets.all(6),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+                  onPressed: () => context.pop(),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(teamName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                      Text('F:${_homeTeamFouls[_qIdx]} TO:$_homeTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+                    ],
+                  ),
+                ),
+                Text('$_homeTotalScore', style: AppTheme.tabularNumber(fontSize: 24, color: AppColors.accentOrange)),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6),
+                  child: Text('-', style: TextStyle(color: Colors.white54, fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                Text('$_awayTotalScore', style: AppTheme.tabularNumber(fontSize: 24, color: Colors.white)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_opponentName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                      Text('F:${_awayTeamFouls[_qIdx]} TO:$_awayTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _buildClockCapsule(qLabel),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      color: AppColors.primaryNavy,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: '戻る',
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            onPressed: () => context.pop(),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(teamName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text('チームF: ${_homeTeamFouls[_qIdx]}  |  TO: $_homeTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    ],
+                  ),
+                ),
+                Text('$_homeTotalScore', style: AppTheme.tabularNumber(fontSize: 30, color: AppColors.accentOrange)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _buildClockCapsule(qLabel),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Row(
+              children: [
+                Text('$_awayTotalScore', style: AppTheme.tabularNumber(fontSize: 30, color: Colors.white)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_opponentName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text('チームF: ${_awayTeamFouls[_qIdx]}  |  TO: $_awayTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 出場ロスター選択ペイン（スマホ縦画面では横スクロールチップ・PC/横画面では左ペインリスト）
+  Widget _buildRosterPane({required bool isMobilePortrait}) {
+    if (isMobilePortrait) {
+      return Container(
+        height: 66,
+        color: const Color(0xFF1E293B),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: _roster.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (context, idx) {
+            final p = _roster[idx];
+            final selected = p.userId == _selectedPlayerId;
+            final fouledOut = p.pf >= _rule.foulOutLimit;
+            return InkWell(
+              onTap: () => setState(() => _selectedPlayerId = p.userId),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.accentOrange : (fouledOut ? AppColors.danger.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.08)),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: selected ? Colors.white : Colors.white24),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '#${p.uniformNumber} ${p.playerName}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                    Text(
+                      '${p.points}pt / ${p.pf}F',
+                      style: AppTheme.tabularNumber(fontSize: 10.5, color: selected ? Colors.white : Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 250,
+      child: Container(
+        color: const Color(0xFF1E293B),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              color: Colors.black26,
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('出場ロスター（タップで選択）', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  Text('PTS / PF', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(6),
+                itemCount: _roster.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
+                itemBuilder: (context, idx) {
+                  final p = _roster[idx];
+                  final selected = p.userId == _selectedPlayerId;
+                  final fouledOut = p.pf >= _rule.foulOutLimit;
+                  return InkWell(
+                    onTap: () => setState(() => _selectedPlayerId = p.userId),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.accentOrange : (fouledOut ? AppColors.danger.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.06)),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: selected ? Colors.white : Colors.white12),
+                      ),
+                      child: Row(
+                        children: [
+                          Text(
+                            '#${p.uniformNumber.toString().padLeft(2, '0')}',
+                            style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              p.playerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ),
+                          Text(
+                            '${p.points}pt  ${p.pf}F',
+                            style: AppTheme.tabularNumber(fontSize: 12, color: selected ? Colors.white : Colors.white70),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// スタッツ入力パネル（スマホ縦画面では3列×2行・3列×2行の押しやすいグリッドに自動変形）
+  Widget _buildActionPanel(PlayerGameStats? selectedPlayer, {required bool isMobilePortrait}) {
+    final shotButtons = [
+      _StatBtnSpec('2P 成功\n(+2点)', const Color(0xFF16A34A), () => _recordPlayerAction('2PM')),
+      _StatBtnSpec('2P 失敗\n(試投+1)', const Color(0xFF334155), () => _recordPlayerAction('2PA')),
+      _StatBtnSpec('3P 成功\n(+3点)', const Color(0xFF0284C7), () => _recordPlayerAction('3PM')),
+      _StatBtnSpec('3P 失敗\n(試投+1)', const Color(0xFF334155), () => _recordPlayerAction('3PA')),
+      _StatBtnSpec('FT 成功\n(+1点)', const Color(0xFF0D9488), () => _recordPlayerAction('FTM')),
+      _StatBtnSpec('FT 失敗\n(試投+1)', const Color(0xFF334155), () => _recordPlayerAction('FTA')),
+    ];
+
+    final otherButtons = [
+      _StatBtnSpec('オフェンス\nREB', const Color(0xFF4F46E5), () => _recordPlayerAction('OREB')),
+      _StatBtnSpec('ディフェンス\nREB', const Color(0xFF4338CA), () => _recordPlayerAction('DREB')),
+      _StatBtnSpec('スティール\n(STL)', const Color(0xFFD97706), () => _recordPlayerAction('STL')),
+      _StatBtnSpec('ターンオーバー\n(TO)', const Color(0xFFB45309), () => _recordPlayerAction('TO')),
+      _StatBtnSpec('ファウル\n(PF)', AppColors.danger, () => _recordPlayerAction('PF')),
+    ];
+
+    final statusBox = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.accentOrange.withValues(alpha: 0.6)),
+      ),
+      child: selectedPlayer == null
+          ? const Text('リストから選手を選択してください', style: TextStyle(color: Colors.white))
+          : Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '記録対象: #${selectedPlayer.uniformNumber} ${selectedPlayer.playerName}',
+                  style: const TextStyle(color: AppColors.accentOrange, fontWeight: FontWeight.bold, fontSize: 13.5),
+                ),
+                Text(
+                  'PTS:${selectedPlayer.points}  |  2P:${selectedPlayer.fg2Made}/${selectedPlayer.fg2Attempted}  |  3P:${selectedPlayer.fg3Made}/${selectedPlayer.fg3Attempted}  |  FT:${selectedPlayer.ftMade}/${selectedPlayer.ftAttempted}  |  REB:${selectedPlayer.totalRebounds}  |  STL:${selectedPlayer.stl}  |  TO:${selectedPlayer.to}  |  PF:${selectedPlayer.pf}',
+                  style: const TextStyle(color: Colors.white, fontSize: 11.5),
+                ),
+              ],
+            ),
+    );
+
+    final bottomControls = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(8)),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('相手記録:', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              _MiniChipBtn(label: '+1', onTap: () => _recordAwayScore(1)),
+              _MiniChipBtn(label: '+2', onTap: () => _recordAwayScore(2)),
+              _MiniChipBtn(label: '+3', onTap: () => _recordAwayScore(3)),
+              _MiniChipBtn(label: '相手F', color: AppColors.danger, onTap: _recordAwayFoul),
+              const SizedBox(width: 4),
+              _MiniChipBtn(label: '自TO', color: AppColors.secondaryBlue, onTap: () => setState(() => _homeTimeouts++)),
+              _MiniChipBtn(label: '相手TO', color: AppColors.secondaryBlue, onTap: () => setState(() => _awayTimeouts++)),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.amberAccent,
+                  side: const BorderSide(color: Colors.amberAccent),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                onPressed: _events.isEmpty ? null : _undoLastEvent,
+                icon: const Icon(Icons.undo, size: 15),
+                label: const Text('1つ戻す', style: TextStyle(fontSize: 12)),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                onPressed: _showLiveBoxScoreModal,
+                icon: const Icon(Icons.table_chart, size: 15),
+                label: const Text('スタッツ表', style: TextStyle(fontSize: 12)),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accentOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                onPressed: _isSaving ? null : _finishAndSaveGame,
+                icon: const Icon(Icons.save, size: 15),
+                label: const Text('試合終了・保存', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    if (isMobilePortrait) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            statusBox,
+            const SizedBox(height: 10),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 2.5,
+              children: shotButtons.map((b) => _StatGridButton(spec: b)).toList(),
+            ),
+            const SizedBox(height: 10),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 3,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 1.75,
+              children: otherButtons.map((b) => _StatGridButton(spec: b)).toList(),
+            ),
+            const SizedBox(height: 10),
+            bottomControls,
+            const SizedBox(height: 12),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          statusBox,
+          const SizedBox(height: 8),
+          Expanded(
+            child: Row(
+              children: shotButtons
+                  .map((b) => Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: _StatGridButton(spec: b),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: Row(
+              children: otherButtons
+                  .map((b) => Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: _StatGridButton(spec: b),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          bottomControls,
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final teamName = ref.watch(currentTeamProvider)?.teamName ?? '自チーム';
     final selectedPlayer = _roster.where((p) => p.userId == _selectedPlayerId).firstOrNull;
     final qLabel = _currentQuarter <= _rule.quarterCount ? '${_currentQuarter}Q' : 'OT${_currentQuarter - _rule.quarterCount}';
+    final isMobilePortrait = MediaQuery.of(context).size.width < 760;
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
       body: SafeArea(
         child: Column(
           children: [
-            // ================================================================
-            // 上部スコアボード＆タイマーバー
-            // ================================================================
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              color: AppColors.primaryNavy,
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: '戻る',
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => context.pop(),
-                  ),
-                  // 自チームスコア
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(teamName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('チームF: ${_homeTeamFouls[_qIdx]}  |  TO: $_homeTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                            ],
-                          ),
-                        ),
-                        Text('$_homeTotalScore', style: AppTheme.tabularNumber(fontSize: 30, color: AppColors.accentOrange)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // 中央クロック＆ショットクロック
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black45,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkWell(
-                          onTap: _nextQuarter,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(color: AppColors.secondaryBlue, borderRadius: BorderRadius.circular(6)),
-                            child: Text(qLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        InkWell(
-                          onTap: _toggleClock,
-                          child: Text(
-                            _formatClock(_gameClockSec),
-                            style: AppTheme.tabularNumber(fontSize: 26, color: _isRunning ? const Color(0xFF4ADE80) : Colors.white),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(_isRunning ? Icons.pause_circle_filled : Icons.play_circle_filled, color: AppColors.accentOrange, size: 28),
-                          onPressed: _toggleClock,
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: _shotClockSec <= 5 ? AppColors.danger : Colors.black87,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _shotClockSec.toString().padLeft(2, '0'),
-                            style: AppTheme.tabularNumber(fontSize: 22, color: Colors.amberAccent),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkWell(
-                              onTap: () => _resetShotClock(_rule.shotClockSec),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
-                                child: Text('${_rule.shotClockSec}s', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            if (_rule.offensiveReboundShotClockSec != _rule.shotClockSec)
-                              InkWell(
-                                onTap: () => _resetShotClock(_rule.offensiveReboundShotClockSec),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
-                                  child: Text('${_rule.offensiveReboundShotClockSec}s', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // 相手チームスコア
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Text('$_awayTotalScore', style: AppTheme.tabularNumber(fontSize: 30, color: Colors.white)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(_opponentName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('チームF: ${_awayTeamFouls[_qIdx]}  |  TO: $_awayTimeouts', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // ================================================================
-            // メイン計測エリア（左：選手選択 / 右：個人スタッツ＆相手スコア記録）
-            // ================================================================
+            _buildScoreboard(teamName, qLabel, isMobilePortrait),
             Expanded(
-              child: Row(
-                children: [
-                  // 左ペイン：出場選手リスト
-                  SizedBox(
-                    width: 260,
-                    child: Container(
-                      color: const Color(0xFF1E293B),
-                      child: Column(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            color: Colors.black26,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('出場ロスター（タップで選択）', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                Text('PTS / PF', style: TextStyle(color: Colors.white54, fontSize: 11)),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: ListView.separated(
-                              padding: const EdgeInsets.all(6),
-                              itemCount: _roster.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 4),
-                              itemBuilder: (context, idx) {
-                                final p = _roster[idx];
-                                final selected = p.userId == _selectedPlayerId;
-                                final fouledOut = p.pf >= _rule.foulOutLimit;
-                                return InkWell(
-                                  onTap: () => setState(() => _selectedPlayerId = p.userId),
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: selected ? AppColors.accentOrange : (fouledOut ? AppColors.danger.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.06)),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: selected ? Colors.white : Colors.white12),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Text(
-                                          '#${p.uniformNumber.toString().padLeft(2, '0')}',
-                                          style: AppTheme.tabularNumber(fontSize: 14, color: Colors.white),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            p.playerName,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                          ),
-                                        ),
-                                        Text(
-                                          '${p.points}pt  ${p.pf}F',
-                                          style: AppTheme.tabularNumber(fontSize: 12, color: selected ? Colors.white : Colors.white70),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
+              child: isMobilePortrait
+                  ? Column(
+                      children: [
+                        _buildRosterPane(isMobilePortrait: true),
+                        Expanded(child: _buildActionPanel(selectedPlayer, isMobilePortrait: true)),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        _buildRosterPane(isMobilePortrait: false),
+                        Expanded(child: _buildActionPanel(selectedPlayer, isMobilePortrait: false)),
+                      ],
                     ),
-                  ),
-
-                  // 右ペイン：選択選手スタッツ入力パネル＆コントロール
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 選択中選手ステータスバー
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1E293B),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.accentOrange.withValues(alpha: 0.6)),
-                            ),
-                            child: selectedPlayer == null
-                                ? const Text('左のリストから選手を選択してください', style: TextStyle(color: Colors.white))
-                                : Wrap(
-                                    spacing: 14,
-                                    runSpacing: 4,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        '記録対象: #${selectedPlayer.uniformNumber} ${selectedPlayer.playerName}',
-                                        style: const TextStyle(color: AppColors.accentOrange, fontWeight: FontWeight.bold, fontSize: 14),
-                                      ),
-                                      Text(
-                                        'PTS:${selectedPlayer.points}  |  2P:${selectedPlayer.fg2Made}/${selectedPlayer.fg2Attempted}  |  3P:${selectedPlayer.fg3Made}/${selectedPlayer.fg3Attempted}  |  FT:${selectedPlayer.ftMade}/${selectedPlayer.ftAttempted}  |  REB:${selectedPlayer.totalRebounds}  |  STL:${selectedPlayer.stl}  |  TO:${selectedPlayer.to}  |  PF:${selectedPlayer.pf}',
-                                        style: const TextStyle(color: Colors.white, fontSize: 12),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                          const SizedBox(height: 8),
-
-                          // シュート成功・失敗ボタン群
-                          Expanded(
-                            child: Row(
-                              children: [
-                                _StatActionButton(label: '2P 成功\n(+2点)', color: const Color(0xFF16A34A), onTap: () => _recordPlayerAction('2PM')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: '2P 失敗\n(試投+1)', color: const Color(0xFF334155), onTap: () => _recordPlayerAction('2PA')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: '3P 成功\n(+3点)', color: const Color(0xFF0284C7), onTap: () => _recordPlayerAction('3PM')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: '3P 失敗\n(試投+1)', color: const Color(0xFF334155), onTap: () => _recordPlayerAction('3PA')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'FT 成功\n(+1点)', color: const Color(0xFF0D9488), onTap: () => _recordPlayerAction('FTM')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'FT 失敗\n(試投+1)', color: const Color(0xFF334155), onTap: () => _recordPlayerAction('FTA')),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-
-                          // リバウンド・スティール・ターンオーバー・ファウルボタン群
-                          Expanded(
-                            child: Row(
-                              children: [
-                                _StatActionButton(label: 'オフェンス\nREB', color: const Color(0xFF4F46E5), onTap: () => _recordPlayerAction('OREB')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'ディフェンス\nREB', color: const Color(0xFF4338CA), onTap: () => _recordPlayerAction('DREB')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'スティール\n(STL)', color: const Color(0xFFD97706), onTap: () => _recordPlayerAction('STL')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'ターンオーバー\n(TO)', color: const Color(0xFFB45309), onTap: () => _recordPlayerAction('TO')),
-                                const SizedBox(width: 6),
-                                _StatActionButton(label: 'ファウル\n(PF)', color: AppColors.danger, onTap: () => _recordPlayerAction('PF')),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-
-                          // 下部コントロールバー（相手得点・Undo・ボックススコア・試合終了）
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(8)),
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text('相手記録:', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                                    const SizedBox(width: 6),
-                                    _MiniChipBtn(label: '+1', onTap: () => _recordAwayScore(1)),
-                                    const SizedBox(width: 4),
-                                    _MiniChipBtn(label: '+2', onTap: () => _recordAwayScore(2)),
-                                    const SizedBox(width: 4),
-                                    _MiniChipBtn(label: '+3', onTap: () => _recordAwayScore(3)),
-                                    const SizedBox(width: 4),
-                                    _MiniChipBtn(label: '相手F', color: AppColors.danger, onTap: _recordAwayFoul),
-                                    const SizedBox(width: 8),
-                                    _MiniChipBtn(label: '自TO', color: AppColors.secondaryBlue, onTap: () => setState(() => _homeTimeouts++)),
-                                    const SizedBox(width: 4),
-                                    _MiniChipBtn(label: '相手TO', color: AppColors.secondaryBlue, onTap: () => setState(() => _awayTimeouts++)),
-                                  ],
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(foregroundColor: Colors.amberAccent, side: const BorderSide(color: Colors.amberAccent)),
-                                      onPressed: _events.isEmpty ? null : _undoLastEvent,
-                                      icon: const Icon(Icons.undo, size: 16),
-                                      label: const Text('1つ戻す', style: TextStyle(fontSize: 12)),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
-                                      onPressed: _showLiveBoxScoreModal,
-                                      icon: const Icon(Icons.table_chart, size: 16),
-                                      label: const Text('スタッツ表', style: TextStyle(fontSize: 12)),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentOrange, foregroundColor: Colors.white),
-                                      onPressed: _isSaving ? null : _finishAndSaveGame,
-                                      icon: const Icon(Icons.save, size: 16),
-                                      label: const Text('試合終了・保存', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -801,30 +957,32 @@ class _OfficialLiveScreenState extends ConsumerState<OfficialLiveScreen> {
   }
 }
 
-class _StatActionButton extends StatelessWidget {
+class _StatBtnSpec {
   final String label;
   final Color color;
   final VoidCallback onTap;
+  const _StatBtnSpec(this.label, this.color, this.onTap);
+}
 
-  const _StatActionButton({required this.label, required this.color, required this.onTap});
+class _StatGridButton extends StatelessWidget {
+  final _StatBtnSpec spec;
+  const _StatGridButton({required this.spec});
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Material(
-        color: color,
+    return Material(
+      color: spec.color,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: spec.onTap,
         borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-              ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Text(
+              spec.label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
             ),
           ),
         ),
