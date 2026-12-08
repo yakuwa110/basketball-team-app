@@ -24,10 +24,85 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
   final List<PlayerGameStats> _guestPlayers = [];
   bool _initializedMembers = false;
 
+  int get _maxStarters => _selectedRuleType == '3x3' ? 3 : 5;
+
   @override
   void dispose() {
     _opponentCtrl.dispose();
     super.dispose();
+  }
+
+  void _navigateBack(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
+  }
+
+  void _selectRuleType(String ruleType) {
+    setState(() {
+      _selectedRuleType = ruleType;
+      final limit = _maxStarters;
+      if (_starterUserIds.length > limit) {
+        final kept = _starterUserIds.take(limit).toSet();
+        _starterUserIds
+          ..clear()
+          ..addAll(kept);
+      }
+    });
+  }
+
+  void _toggleStarter(String userId, bool nextIsStarter) {
+    if (!nextIsStarter) {
+      setState(() => _starterUserIds.remove(userId));
+      return;
+    }
+    if (_starterUserIds.contains(userId)) return;
+
+    if (_starterUserIds.length >= _maxStarters) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('先発（スターター）は最大$_maxStarters名までです。先に他の先発選手をベンチへ変更してください。'),
+          backgroundColor: AppColors.warning,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _starterUserIds.add(userId));
+  }
+
+  Widget _buildStarterToggleButton(String userId, bool isStarter) {
+    return SizedBox(
+      width: 68,
+      height: 32,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(68, 32),
+          maximumSize: const Size(68, 32),
+          backgroundColor: isStarter ? AppColors.accentOrange.withValues(alpha: 0.16) : Colors.white,
+          foregroundColor: isStarter ? AppColors.accentOrange : AppColors.textDark,
+          side: BorderSide(
+            color: isStarter ? AppColors.accentOrange : AppColors.border,
+            width: isStarter ? 1.5 : 1,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () => _toggleStarter(userId, !isStarter),
+        child: Text(
+          isStarter ? '先発' : 'ベンチ',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: isStarter ? FontWeight.bold : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _addGuestPlayerDialog() async {
@@ -108,6 +183,14 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
       return;
     }
 
+    final starterCount = roster.where((p) => p.isStarter).length;
+    if (starterCount > _maxStarters) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('先発は最大$_maxStarters名までにしてください'), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
+
     roster.sort((a, b) {
       if (a.isStarter != b.isStarter) return a.isStarter ? -1 : 1;
       return a.uniformNumber.compareTo(b.uniformNumber);
@@ -131,6 +214,11 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: '戻る',
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => _navigateBack(context),
+        ),
         title: Text(isNarrow ? 'オフィシャル設定' : 'オフィシャル計測・事前設定'),
         actions: [
           TextButton.icon(
@@ -160,7 +248,7 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
               _initializedMembers = true;
               for (int i = 0; i < playerMembers.length; i++) {
                 _selectedUserIds.add(playerMembers[i].userId);
-                if (i < 5) _starterUserIds.add(playerMembers[i].userId);
+                if (i < _maxStarters) _starterUserIds.add(playerMembers[i].userId);
               }
             }
 
@@ -199,17 +287,17 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
                                   ChoiceChip(
                                     label: const Text('FIBA一般・中高大（10分×4Q / 24秒）', style: TextStyle(fontSize: 12)),
                                     selected: _selectedRuleType == 'fiba',
-                                    onSelected: (_) => setState(() => _selectedRuleType = 'fiba'),
+                                    onSelected: (_) => _selectRuleType('fiba'),
                                   ),
                                   ChoiceChip(
                                     label: const Text('ミニバス（6分×4Q / 24秒）', style: TextStyle(fontSize: 12)),
                                     selected: _selectedRuleType == 'mini',
-                                    onSelected: (_) => setState(() => _selectedRuleType = 'mini'),
+                                    onSelected: (_) => _selectRuleType('mini'),
                                   ),
                                   ChoiceChip(
                                     label: const Text('3x3（10分1本・21点先取 / 12秒）', style: TextStyle(fontSize: 12)),
                                     selected: _selectedRuleType == '3x3',
-                                    onSelected: (_) => setState(() => _selectedRuleType = '3x3'),
+                                    onSelected: (_) => _selectRuleType('3x3'),
                                   ),
                                 ],
                               ),
@@ -234,7 +322,7 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
                                       children: [
                                         const Text('2. 出場メンバー・スターター選抜', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                         Text(
-                                          '出場: ${_selectedUserIds.length}名  /  スターター: ${_starterUserIds.length}名',
+                                          '出場: ${_selectedUserIds.length}名  /  スターター: ${_starterUserIds.length} / $_maxStarters名',
                                           style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                                         ),
                                       ],
@@ -301,21 +389,8 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
                                         ),
                                       ),
                                       if (isSelected) ...[
-                                        const SizedBox(width: 6),
-                                        ChoiceChip(
-                                          label: Text(isStarter ? '先発' : 'ベンチ', style: const TextStyle(fontSize: 11)),
-                                          selected: isStarter,
-                                          selectedColor: AppColors.accentOrange.withValues(alpha: 0.2),
-                                          onSelected: (v) {
-                                            setState(() {
-                                              if (v) {
-                                                _starterUserIds.add(m.userId);
-                                              } else {
-                                                _starterUserIds.remove(m.userId);
-                                              }
-                                            });
-                                          },
-                                        ),
+                                        const SizedBox(width: 8),
+                                        _buildStarterToggleButton(m.userId, isStarter),
                                       ],
                                     ],
                                   ),
@@ -355,21 +430,8 @@ class _OfficialSetupScreenState extends ConsumerState<OfficialSetupScreen> {
                                           child: Text('#${g.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12.5, color: Colors.white)),
                                         ),
                                         if (isSelected) ...[
-                                          const SizedBox(width: 6),
-                                          ChoiceChip(
-                                            label: Text(isStarter ? '先発' : 'ベンチ', style: const TextStyle(fontSize: 11)),
-                                            selected: isStarter,
-                                            selectedColor: AppColors.accentOrange.withValues(alpha: 0.2),
-                                            onSelected: (v) {
-                                              setState(() {
-                                                if (v) {
-                                                  _starterUserIds.add(g.userId);
-                                                } else {
-                                                  _starterUserIds.remove(g.userId);
-                                                }
-                                              });
-                                            },
-                                          ),
+                                          const SizedBox(width: 8),
+                                          _buildStarterToggleButton(g.userId, isStarter),
                                         ],
                                       ],
                                     ),

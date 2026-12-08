@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:csv/csv.dart';
@@ -27,8 +28,26 @@ class OfficialHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
-  final Set<String> _syncingGameIds = {};
-  bool _isSyncingAll = false;
+  bool _isAutoSyncing = false;
+  final Set<String> _attemptedSyncIds = {};
+  Timer? _retryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _retryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) {
+        _attemptedSyncIds.clear();
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
 
   void _navigateBack(BuildContext context) {
     if (context.canPop()) {
@@ -38,15 +57,38 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
     }
   }
 
-  Future<void> _syncSingleGameToCloud(LocalGame game) async {
-    if (_syncingGameIds.contains(game.id)) return;
-    setState(() => _syncingGameIds.add(game.id));
-
+  String _extractRuleType(LocalGame game) {
     try {
-      final client = Supabase.instance.client;
-      if (client.auth.currentUser == null) {
-        throw Exception('ログインセッションが見つかりません。再ログインしてください。');
+      final decoded = jsonDecode(game.ruleConfigJson);
+      if (decoded is Map<String, dynamic>) {
+        final raw = (decoded['ruleType'] ?? decoded['rule_type'] ?? '').toString().trim();
+        if (raw.isNotEmpty) return raw;
+        final quarterCount = decoded['quarterCount'] ?? decoded['quarter_count'];
+        final quarterSec = decoded['quarterDurationSec'] ?? decoded['quarter_duration_sec'];
+        if (quarterCount == 1) return '3x3';
+        if (quarterSec == 360) return 'mini';
       }
+    } catch (_) {}
+    return 'fiba';
+  }
+
+  Future<void> _autoSyncDirtyGames(List<LocalGame> dirtyGames, bool isOffline) async {
+    if (_isAutoSyncing || isOffline || dirtyGames.isEmpty) return;
+
+    final client = Supabase.instance.client;
+    if (client.auth.currentUser == null) return;
+
+    final pending = dirtyGames.where((g) => !_attemptedSyncIds.contains(g.id)).toList();
+    if (pending.isEmpty) return;
+
+    _isAutoSyncing = true;
+    if (mounted) setState(() {});
+
+    final db = ref.read(appDatabaseProvider);
+
+    for (final game in pending) {
+      _attemptedSyncIds.add(game.id);
+      final ruleType = _extractRuleType(game);
 
       final payload = <String, dynamic>{
         'id': game.id,
@@ -54,6 +96,7 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
         'opponent_name': game.opponentName,
         'home_score': game.homeScore,
         'away_score': game.awayScore,
+        'rule_type': ruleType,
         'game_log_json': game.gameLogJson,
         'rule_config_json': game.ruleConfigJson,
         'played_at': game.playedAt.toUtc().toIso8601String(),
@@ -61,69 +104,6 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
       };
 
       try {
-        await client.from('games').upsert(payload, onConflict: 'id');
-      } on PostgrestException catch (e) {
-        // rule_config_json カラムが未追加のスキーマ向けフォールバック
-        if (e.code == '42703' || e.message.contains('rule_config_json')) {
-          final fallbackPayload = Map<String, dynamic>.from(payload)..remove('rule_config_json');
-          await client.from('games').upsert(fallbackPayload, onConflict: 'id');
-        } else {
-          rethrow;
-        }
-      }
-
-      final db = ref.read(appDatabaseProvider);
-      await (db.update(db.localGames)..where((g) => g.id.equals(game.id))).write(
-        LocalGamesCompanion(
-          isDirty: const drift.Value(false),
-          updatedAt: drift.Value(DateTime.now().toUtc()),
-        ),
-      );
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('「vs ${game.opponentName}」をクラウドに保存しました'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('クラウド保存に失敗しました: $e'),
-          backgroundColor: AppColors.danger,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _syncingGameIds.remove(game.id));
-      }
-    }
-  }
-
-  Future<void> _syncAllDirtyGames(List<LocalGame> dirtyGames) async {
-    if (_isSyncingAll || dirtyGames.isEmpty) return;
-    setState(() => _isSyncingAll = true);
-
-    int successCount = 0;
-    String? lastError;
-
-    for (final game in dirtyGames) {
-      try {
-        final client = Supabase.instance.client;
-        final payload = <String, dynamic>{
-          'id': game.id,
-          'team_id': game.teamId,
-          'opponent_name': game.opponentName,
-          'home_score': game.homeScore,
-          'away_score': game.awayScore,
-          'game_log_json': game.gameLogJson,
-          'rule_config_json': game.ruleConfigJson,
-          'played_at': game.playedAt.toUtc().toIso8601String(),
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        };
-
         try {
           await client.from('games').upsert(payload, onConflict: 'id');
         } on PostgrestException catch (e) {
@@ -135,36 +115,21 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
           }
         }
 
-        final db = ref.read(appDatabaseProvider);
         await (db.update(db.localGames)..where((g) => g.id.equals(game.id))).write(
           LocalGamesCompanion(
             isDirty: const drift.Value(false),
             updatedAt: drift.Value(DateTime.now().toUtc()),
           ),
         );
-        successCount++;
       } catch (e) {
-        lastError = '$e';
+        debugPrint('Auto sync game ${game.id} failed: $e');
       }
     }
 
-    if (!mounted) return;
-    setState(() => _isSyncingAll = false);
-
-    if (lastError == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$successCount件の試合記録をクラウドに保存しました'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+    if (mounted) {
+      setState(() => _isAutoSyncing = false);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$successCount件保存しました（一部エラー: $lastError）'),
-          backgroundColor: AppColors.warning,
-        ),
-      );
+      _isAutoSyncing = false;
     }
   }
 
@@ -390,9 +355,17 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
   Widget build(BuildContext context) {
     final gamesAsync = ref.watch(teamGamesProvider);
     final currentTeam = ref.watch(currentTeamProvider);
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
     final teamName = currentTeam?.teamName ?? '自チーム';
     final canEdit = currentTeam?.hasCreatePermission ?? false;
-    final dirtyGames = gamesAsync.valueOrNull?.where((g) => g.isDirty).toList() ?? const <LocalGame>[];
+
+    final gamesList = gamesAsync.valueOrNull ?? const <LocalGame>[];
+    final dirtyGames = gamesList.where((g) => g.isDirty).toList();
+    if (dirtyGames.isNotEmpty && !isOffline && !_isAutoSyncing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _autoSyncDirtyGames(dirtyGames, isOffline);
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -403,23 +376,24 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
         ),
         title: const Text('試合スコア履歴・個人スタッツ'),
         actions: [
-          if (dirtyGames.isNotEmpty)
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              onPressed: _isSyncingAll ? null : () => _syncAllDirtyGames(dirtyGames),
-              icon: _isSyncingAll
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
+          if (_isAutoSyncing)
+            const Padding(
+              padding: EdgeInsets.only(right: 14),
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.cloud_upload, color: AppColors.accentOrange, size: 20),
-              label: Text(
-                _isSyncingAll ? '保存中...' : 'クラウド保存 (${dirtyGames.length})',
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    SizedBox(width: 6),
+                    Text('自動同期中', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                  ],
+                ),
               ),
             ),
-          const SizedBox(width: 6),
         ],
       ),
       body: SafeArea(
@@ -462,7 +436,7 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
 
             return Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 920),
+                constraints: const BoxConstraints(maxWidth: 1140),
                 child: ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: games.length,
@@ -472,7 +446,6 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
                     final log = ParsedGameLog.fromJsonString(game.gameLogJson);
                     final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(game.playedAt.toLocal());
                     final isWin = game.homeScore > game.awayScore;
-                    final isSyncingThis = _syncingGameIds.contains(game.id);
 
                     return Card(
                       child: ExpansionTile(
@@ -490,21 +463,12 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
                               ),
                             ),
                             if (game.isDirty)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: isSyncingThis
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      )
-                                    : IconButton(
-                                        tooltip: 'タップしてクラウドに保存',
-                                        constraints: const BoxConstraints(),
-                                        padding: const EdgeInsets.all(4),
-                                        icon: const Icon(Icons.cloud_upload_outlined, size: 20, color: AppColors.warning),
-                                        onPressed: () => _syncSingleGameToCloud(game),
-                                      ),
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: Tooltip(
+                                  message: '接続可能時にクラウドへ自動保存されます',
+                                  child: Icon(Icons.cloud_upload_outlined, size: 18, color: AppColors.warning),
+                                ),
                               ),
                           ],
                         ),
@@ -519,7 +483,7 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
                         children: [
                           const Divider(height: 1),
                           Padding(
-                            padding: const EdgeInsets.all(14),
+                            padding: const EdgeInsets.all(16),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -527,22 +491,6 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
                                   spacing: 10,
                                   runSpacing: 8,
                                   children: [
-                                    if (game.isDirty)
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.accentOrange,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                        onPressed: isSyncingThis ? null : () => _syncSingleGameToCloud(game),
-                                        icon: isSyncingThis
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                              )
-                                            : const Icon(Icons.cloud_upload, size: 18),
-                                        label: Text(isSyncingThis ? 'クラウド保存中...' : 'クラウドに保存'),
-                                      ),
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryNavy, foregroundColor: Colors.white),
                                       onPressed: () async {
@@ -561,47 +509,62 @@ class _OfficialHistoryScreenState extends ConsumerState<OfficialHistoryScreen> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: DataTable(
-                                    columnSpacing: 14,
-                                    headingRowColor: WidgetStateProperty.all(AppColors.surfaceLight),
-                                    columns: const [
-                                      DataColumn(label: Text('No.')),
-                                      DataColumn(label: Text('選手名')),
-                                      DataColumn(label: Text('PTS'), numeric: true),
-                                      DataColumn(label: Text('FG (M/A)'), numeric: true),
-                                      DataColumn(label: Text('FG%'), numeric: true),
-                                      DataColumn(label: Text('2P (M/A)'), numeric: true),
-                                      DataColumn(label: Text('2P%'), numeric: true),
-                                      DataColumn(label: Text('3P (M/A)'), numeric: true),
-                                      DataColumn(label: Text('3P%'), numeric: true),
-                                      DataColumn(label: Text('FT (M/A)'), numeric: true),
-                                      DataColumn(label: Text('REB (O/D)'), numeric: true),
-                                      DataColumn(label: Text('STL'), numeric: true),
-                                      DataColumn(label: Text('TO'), numeric: true),
-                                      DataColumn(label: Text('PF'), numeric: true),
-                                    ],
-                                    rows: log.playerStats.map((p) {
-                                      return DataRow(cells: [
-                                        DataCell(Text('#${p.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12))),
-                                        DataCell(Text(p.playerName, style: const TextStyle(fontWeight: FontWeight.bold))),
-                                        DataCell(Text('${p.points}', style: AppTheme.tabularNumber(fontSize: 13, color: AppColors.primaryNavy))),
-                                        DataCell(Text('${p.fgMade}/${p.fgAttempted}')),
-                                        DataCell(Text('${p.fgPct.toStringAsFixed(0)}%')),
-                                        DataCell(Text('${p.fg2Made}/${p.fg2Attempted}')),
-                                        DataCell(Text('${p.fg2Pct.toStringAsFixed(0)}%')),
-                                        DataCell(Text('${p.fg3Made}/${p.fg3Attempted}')),
-                                        DataCell(Text('${p.fg3Pct.toStringAsFixed(0)}%')),
-                                        DataCell(Text('${p.ftMade}/${p.ftAttempted}')),
-                                        DataCell(Text('${p.totalRebounds} (${p.oreb}/${p.dreb})')),
-                                        DataCell(Text('${p.stl}')),
-                                        DataCell(Text('${p.to}')),
-                                        DataCell(Text('${p.pf}')),
-                                      ]);
-                                    }).toList(),
-                                  ),
+                                const SizedBox(height: 14),
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    return SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                                        child: DataTable(
+                                          columnSpacing: 22,
+                                          horizontalMargin: 16,
+                                          headingRowHeight: 46,
+                                          dataRowMinHeight: 44,
+                                          dataRowMaxHeight: 48,
+                                          border: TableBorder.all(
+                                            color: AppColors.border,
+                                            width: 1,
+                                          ),
+                                          headingRowColor: WidgetStateProperty.all(AppColors.surfaceLight),
+                                          columns: const [
+                                            DataColumn(label: Text('No.', style: TextStyle(fontWeight: FontWeight.bold))),
+                                            DataColumn(label: Text('選手名', style: TextStyle(fontWeight: FontWeight.bold))),
+                                            DataColumn(label: Text('PTS', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('FG (M/A)', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('FG%', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('2P (M/A)', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('2P%', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('3P (M/A)', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('3P%', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('FT (M/A)', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('REB (O/D)', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('STL', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('TO', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                            DataColumn(label: Text('PF', style: TextStyle(fontWeight: FontWeight.bold)), numeric: true),
+                                          ],
+                                          rows: log.playerStats.map((p) {
+                                            return DataRow(cells: [
+                                              DataCell(Text('#${p.uniformNumber}', style: AppTheme.tabularNumber(fontSize: 12.5))),
+                                              DataCell(Text(p.playerName, style: const TextStyle(fontWeight: FontWeight.bold))),
+                                              DataCell(Text('${p.points}', style: AppTheme.tabularNumber(fontSize: 13.5, color: AppColors.primaryNavy))),
+                                              DataCell(Text('${p.fgMade}/${p.fgAttempted}')),
+                                              DataCell(Text('${p.fgPct.toStringAsFixed(0)}%')),
+                                              DataCell(Text('${p.fg2Made}/${p.fg2Attempted}')),
+                                              DataCell(Text('${p.fg2Pct.toStringAsFixed(0)}%')),
+                                              DataCell(Text('${p.fg3Made}/${p.fg3Attempted}')),
+                                              DataCell(Text('${p.fg3Pct.toStringAsFixed(0)}%')),
+                                              DataCell(Text('${p.ftMade}/${p.ftAttempted}')),
+                                              DataCell(Text('${p.totalRebounds} (${p.oreb}/${p.dreb})')),
+                                              DataCell(Text('${p.stl}')),
+                                              DataCell(Text('${p.to}')),
+                                              DataCell(Text('${p.pf}')),
+                                            ]);
+                                          }).toList(),
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),

@@ -47,14 +47,14 @@ class TeamMemberItem {
   String get roleDescription {
     switch (role) {
       case 'coach':
-        return '監督（全権限）';
+        return '監督';
       case 'assistant_coach':
-        return 'コーチ（作成・メンバー管理）';
+        return 'コーチ';
       case 'manager':
-        return 'マネージャー（作成・運営支援）';
+        return 'マネージャー';
       case 'player':
       default:
-        return canCreateContent ? 'プレイヤー（作戦・練習作成可）' : 'プレイヤー（閲覧・動画投稿）';
+        return 'プレイヤー';
     }
   }
 }
@@ -318,6 +318,14 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
       final rand = Random.secure();
       final code = List.generate(8, (_) => chars[rand.nextInt(chars.length)]).join();
       final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 10));
+
+      final nowUtc = DateTime.now().toUtc();
+      // 既存の未使用・有効な招待コードを即時失効させ、最新コードのみ有効にする
+      await Supabase.instance.client
+          .from('team_invites')
+          .update({'expires_at': nowUtc.subtract(const Duration(seconds: 1)).toIso8601String()})
+          .eq('team_id', teamId)
+          .gt('expires_at', nowUtc.toIso8601String());
 
       await Supabase.instance.client.from('team_invites').insert({
         'team_id': teamId,
@@ -861,13 +869,26 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                       ),
                                     ],
                                   ),
-                                  ElevatedButton.icon(
-                                    onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: _activeInviteCode!));
-                                      _showSnack('招待コードをクリップボードにコピーしました');
-                                    },
-                                    icon: const Icon(Icons.copy, size: 18),
-                                    label: const Text('コピー'),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: _isGeneratingCode ? null : () => _generateInviteCode(currentTeam.teamId),
+                                        icon: _isGeneratingCode
+                                            ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                            : const Icon(Icons.refresh, size: 18),
+                                        label: const Text('再発行'),
+                                      ),
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          Clipboard.setData(ClipboardData(text: _activeInviteCode!));
+                                          _showSnack('招待コードをクリップボードにコピーしました');
+                                        },
+                                        icon: const Icon(Icons.copy, size: 18),
+                                        label: const Text('コピー'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -894,7 +915,31 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('所属メンバー一覧', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text('所属メンバー一覧', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            ...[
+                              ('監督', '全権限', AppColors.accentOrange),
+                              ('コーチ', '作成・メンバー管理', AppColors.secondaryBlue),
+                              ('マネージャー', '作成・運営支援', AppColors.success),
+                              ('プレイヤー', '閲覧・動画投稿', AppColors.textMuted),
+                            ].map((item) => Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: item.$3.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: item.$3.withValues(alpha: 0.3)),
+                                  ),
+                                  child: Text(
+                                    '${item.$1}: ${item.$2}',
+                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: item.$3),
+                                  ),
+                                )),
+                          ],
+                        ),
                         const SizedBox(height: 12),
                         membersAsync.when(
                           loading: () => const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
@@ -908,9 +953,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                               itemBuilder: (context, index) {
                                 final m = members[index];
                                 final isMe = m.userId == currentUserId;
-                                // 番号設定はプレイヤーのみ対象、操作できるのは監督・コーチのみ
                                 final canEditUniform = m.isPlayer && currentTeam.canManageRoster;
-                                // ロール変更は監督以外のメンバーに対して、監督・コーチのみ実行可能
                                 final canEditRole = !m.isHeadCoach && currentTeam.canManageRoster;
 
                                 Color badgeColor = AppColors.primaryNavy;
@@ -923,7 +966,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                 }
 
                                 return Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  padding: const EdgeInsets.symmetric(vertical: 13),
                                   child: Row(
                                     children: [
                                       InkWell(
@@ -933,7 +976,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                         child: Container(
                                           width: 50,
-                                          height: 46,
+                                          height: 48,
                                           alignment: Alignment.center,
                                           decoration: BoxDecoration(
                                             color: badgeColor,
@@ -945,7 +988,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 12),
+                                      const SizedBox(width: 14),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -960,25 +1003,68 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                                   ),
                                                 ),
                                                 if (isMe)
-                                                  const Padding(
-                                                    padding: EdgeInsets.only(left: 6),
-                                                    child: Chip(
-                                                      label: Text('自分', style: TextStyle(fontSize: 10)),
-                                                      padding: EdgeInsets.zero,
-                                                      visualDensity: VisualDensity.compact,
+                                                  Container(
+                                                    margin: const EdgeInsets.only(left: 8),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: AppColors.primaryNavy.withValues(alpha: 0.1),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                      border: Border.all(color: AppColors.primaryNavy.withValues(alpha: 0.3)),
+                                                    ),
+                                                    child: const Text(
+                                                      '自分',
+                                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
                                                     ),
                                                   ),
                                               ],
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              m.roleDescription,
-                                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                            const SizedBox(height: 5),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  m.roleDescription,
+                                                  style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                                                ),
+                                                if (m.isPlayer && m.canCreateContent)
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF4F46E5).withValues(alpha: 0.12),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                      border: Border.all(color: const Color(0xFF4F46E5).withValues(alpha: 0.4)),
+                                                    ),
+                                                    child: const Text(
+                                                      '作戦・練習作成可',
+                                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF4F46E5)),
+                                                    ),
+                                                  ),
+                                              ],
                                             ),
                                           ],
                                         ),
                                       ),
+                                      if (canEditUniform)
+                                        IconButton(
+                                          tooltip: '背番号設定（監督・コーチ専用）',
+                                          icon: const Icon(Icons.tag, color: AppColors.textMuted),
+                                          onPressed: () => _editUniformNumber(currentTeam.teamId, m),
+                                        ),
+                                      if (currentTeam.canManageRoster && m.isPlayer)
+                                        Column(
+                                          children: [
+                                            const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                                            Switch(
+                                              value: m.canCreateContent,
+                                              activeThumbColor: const Color(0xFF4F46E5),
+                                              onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
+                                            ),
+                                          ],
+                                        ),
                                       if (canEditRole) ...[
+                                        const SizedBox(width: 6),
                                         DropdownButton<String>(
                                           value: m.role,
                                           underline: const SizedBox.shrink(),
@@ -994,25 +1080,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                             }
                                           },
                                         ),
-                                        const SizedBox(width: 4),
                                       ],
-                                      if (canEditUniform)
-                                        IconButton(
-                                          tooltip: '背番号設定（監督・コーチ専用）',
-                                          icon: const Icon(Icons.tag, color: AppColors.textMuted),
-                                          onPressed: () => _editUniformNumber(currentTeam.teamId, m),
-                                        ),
-                                      if (currentTeam.canManageRoster && m.isPlayer)
-                                        Column(
-                                          children: [
-                                            const Text('作成権限', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                                            Switch(
-                                              value: m.canCreateContent,
-                                              activeThumbColor: AppColors.accentOrange,
-                                              onChanged: (val) => _toggleCreatePermission(currentTeam.teamId, m, val),
-                                            ),
-                                          ],
-                                        ),
                                       if (currentTeam.isHeadCoach && !m.isHeadCoach)
                                         IconButton(
                                           tooltip: '除名',

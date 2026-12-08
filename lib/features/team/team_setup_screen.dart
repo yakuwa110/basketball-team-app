@@ -137,7 +137,19 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('チーム作成・参加'),
-        leading: teams.isNotEmpty ? IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.go('/home')) : null,
+        leading: (teams.isNotEmpty || context.canPop())
+            ? IconButton(
+                tooltip: '戻る',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/home');
+                  }
+                },
+              )
+            : null,
         actions: [
           IconButton(
             tooltip: 'ログアウト',
