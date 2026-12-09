@@ -142,7 +142,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.warning),
             SizedBox(width: 8),
-            Text('変更が保存されていません', style: TextStyle(fontSize: 16)),
+            Text('変更が保存されていません', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           ],
         ),
         content: const Text(
@@ -195,7 +195,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
             children: [
               Icon(Icons.aspect_ratio, color: AppColors.warning),
               SizedBox(width: 8),
-              Text('コート種別の変更確認', style: TextStyle(fontSize: 16)),
+              Text('コート種別の変更確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
           content: Text(
@@ -243,7 +243,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
           children: [
             Icon(Icons.delete_outline, color: AppColors.danger),
             SizedBox(width: 8),
-            Text('ステップの削除確認', style: TextStyle(fontSize: 16)),
+            Text('ステップの削除確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           ],
         ),
         content: Text(
@@ -284,12 +284,11 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
   }
 
   /// iPad・スマホでもタップしやすい大きめの線カラー／駒カラー選択ダイアログ
-  Future<void> _openColorPickerDialog({required String initialTab}) async {
-    String activeTab = initialTab; // 'stroke' | 'token'
+  Future<void> _openColorPickerDialog() async {
     final strokeOptions = [
-      {'key': 'default', 'label': 'ネイビー（標準）', 'color': AppColors.primaryNavy},
-      {'key': 'red', 'label': 'レッド（強調）', 'color': const Color(0xFFDC2626)},
-      {'key': 'blue', 'label': 'ブルー（サブ）', 'color': const Color(0xFF2563EB)},
+      {'key': 'default', 'label': 'ネイビー', 'color': AppColors.primaryNavy},
+      {'key': 'red', 'label': 'レッド', 'color': const Color(0xFFDC2626)},
+      {'key': 'blue', 'label': 'ブルー', 'color': const Color(0xFF2563EB)},
     ];
     final tokenColors = [
       AppColors.accentOrange,
@@ -307,94 +306,104 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Row(
             children: [
-              Icon(Icons.palette_outlined, color: AppColors.accentOrange),
+              Icon(Icons.palette_outlined, color: AppColors.accentOrange, size: 24),
               SizedBox(width: 8),
-              Text('カラー設定（線・駒の色）', style: TextStyle(fontSize: 16)),
+              Text('色設定（線・駒の色）', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
           content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: 'stroke',
-                      icon: Icon(Icons.gesture, size: 17),
-                      label: Text('矢印・線の色', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-                    ),
-                    ButtonSegment(
-                      value: 'token',
-                      icon: Icon(Icons.circle, size: 17),
-                      label: Text('駒の色（OF/DF）', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                  selected: {activeTab},
-                  onSelectionChanged: (s) => setDialogState(() => activeTab = s.first),
-                ),
-                const SizedBox(height: 16),
-                if (activeTab == 'stroke') ...[
-                  const Text('描画するパス・ドリブル・カット・ペンの色を選択', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                  const SizedBox(height: 10),
-                  ...strokeOptions.map((opt) {
-                    final key = opt['key'] as String;
-                    final color = opt['color'] as Color;
-                    final label = opt['label'] as String;
-                    final isSelected = _selectedColor == key;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: isSelected ? color.withValues(alpha: 0.12) : Colors.grey.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () {
-                            setState(() => _selectedColor = key);
-                            setDialogState(() {});
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelected ? color : AppColors.border,
-                                width: isSelected ? 2.2 : 1.0,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 2),
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.gesture, size: 18, color: AppColors.primaryNavy),
+                      SizedBox(width: 6),
+                      Text(
+                        '矢印・線の色',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'パス・ドリブル・カット・ペンの描画色を選択',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: strokeOptions.map((opt) {
+                      final key = opt['key'] as String;
+                      final color = opt['color'] as Color;
+                      final label = opt['label'] as String;
+                      final isSelected = _selectedColor == key;
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Material(
+                            color: isSelected ? color.withValues(alpha: 0.14) : Colors.grey.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () {
+                                setState(() => _selectedColor = key);
+                                setDialogState(() {});
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isSelected ? color : AppColors.border,
+                                    width: isSelected ? 2.2 : 1.0,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 26,
+                                      height: 26,
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 2),
+                                      ),
+                                      child: isSelected ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
                                     ),
-                                  ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                        color: AppColors.textDark,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                if (isSelected) Icon(Icons.check_circle, color: color, size: 22),
-                              ],
+                              ),
                             ),
                           ),
                         ),
+                      );
+                    }).toList(),
+                  ),
+                  const Divider(height: 24),
+                  const Row(
+                    children: [
+                      Icon(Icons.circle, size: 18, color: AppColors.accentOrange),
+                      SizedBox(width: 6),
+                      Text(
+                        '駒の色（オフェンス / ディフェンス）',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textDark),
                       ),
-                    );
-                  }),
-                ] else ...[
-                  const Text('オフェンス駒の色', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('オフェンス駒の色', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 10,
@@ -407,8 +416,8 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                           setDialogState(() {});
                         },
                         child: Container(
-                          width: 44,
-                          height: 44,
+                          width: 42,
+                          height: 42,
                           decoration: BoxDecoration(
                             color: c,
                             shape: BoxShape.circle,
@@ -423,8 +432,8 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 16),
-                  const Text('ディフェンス駒の色', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 14),
+                  const Text('ディフェンス駒の色', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 10,
@@ -437,8 +446,8 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                           setDialogState(() {});
                         },
                         child: Container(
-                          width: 44,
-                          height: 44,
+                          width: 42,
+                          height: 42,
                           decoration: BoxDecoration(
                             color: c,
                             shape: BoxShape.circle,
@@ -454,13 +463,13 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                     }).toList(),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
           actions: [
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('完了'),
+              child: const Text('完了', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -543,7 +552,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
             children: [
               Icon(nextSide == 'defense' ? Icons.shield : Icons.sports_basketball, color: AppColors.accentOrange),
               const SizedBox(width: 8),
-              Text('「$sideLabel」モードへ切り替え', style: const TextStyle(fontSize: 16)),
+              Text('「$sideLabel」モードへ切り替え', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
           content: Text(
@@ -775,78 +784,141 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
     final playerMembers = members.where((m) => m.isPlayer).toList();
     final targetType = _tacticSide == 'defense' ? 'defense' : 'offense';
     final currentTokens = _frames[_currentFrameIdx].tokens.where((t) => t.type == targetType).toList();
-    final Map<String, String> labels = {for (final t in currentTokens) t.id: t.label};
+
+    String memberShortLabel(TeamMemberItem m) {
+      if (m.uniformNumber != null) return '#${m.uniformNumber}';
+      return m.displayName.length > 3 ? m.displayName.substring(0, 3) : m.displayName;
+    }
+
+    String memberDisplayName(TeamMemberItem m) {
+      return m.uniformNumber != null ? '#${m.uniformNumber} ${m.displayName}' : m.displayName;
+    }
+
+    // 既にコマに割り当てられているラベルから、対応するメンバーIDを復元（重複除外しつつ保持）
+    final Map<String, String?> selectedMemberIds = {};
+    final Set<String> usedInitIds = {};
+    for (final t in currentTokens) {
+      final matched = playerMembers.where((m) => !usedInitIds.contains(m.userId) && memberShortLabel(m) == t.label).firstOrNull;
+      if (matched != null) {
+        selectedMemberIds[t.id] = matched.userId;
+        usedInitIds.add(matched.userId);
+      } else {
+        selectedMemberIds[t.id] = null;
+      }
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('コマへのプレイヤー・背番号割り当て（${_tacticSide == 'defense' ? 'DF' : 'OF'}）'),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  playerMembers.isEmpty
-                      ? '登録されているプレイヤーがいません。'
-                      : '各ポジション（1〜5）にプレイヤーの背番号・名前を割り当てられます。',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 12),
-                ...currentTokens.map((t) {
-                  final posNum = t.id.replaceAll(RegExp(r'[^0-9]'), '');
-                  final defaultLabel = targetType == 'defense' ? 'X$posNum' : posNum;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        SizedBox(width: 68, child: Text('Pos $posNum', style: const TextStyle(fontWeight: FontWeight.bold))),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: labels[t.id],
-                            isDense: true,
-                            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                            items: [
-                              DropdownMenuItem(value: defaultLabel, child: Text('デフォルト ($defaultLabel)')),
-                              ...playerMembers.map((m) {
-                                final shortLabel = m.uniformNumber != null
-                                    ? '#${m.uniformNumber}'
-                                    : (m.displayName.length > 3 ? m.displayName.substring(0, 3) : m.displayName);
-                                final display = m.uniformNumber != null
-                                    ? '#${m.uniformNumber} ${m.displayName}'
-                                    : m.displayName;
-                                return DropdownMenuItem(value: shortLabel, child: Text(display, overflow: TextOverflow.ellipsis));
-                              }),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                setDialogState(() => labels[t.id] = val);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
+        builder: (ctx, setDialogState) {
+          final assignedElsewhere = selectedMemberIds.values.whereType<String>().toSet();
+          return AlertDialog(
+            title: Text(
+              'コマへのプレイヤー・背番号割り当て（${_tacticSide == 'defense' ? 'DF' : 'OF'}）',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('反映する')),
-          ],
-        ),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    playerMembers.isEmpty
+                        ? '登録されているプレイヤーがいません。'
+                        : '各ポジション（1〜5）にプレイヤーを割り当てられます（同一選手の重複選択は不可）。',
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 12),
+                  ...currentTokens.map((t) {
+                    final posNum = t.id.replaceAll(RegExp(r'[^0-9]'), '');
+                    final defaultLabel = targetType == 'defense' ? 'X$posNum' : posNum;
+                    final currentMemberId = selectedMemberIds[t.id];
+
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 68,
+                            child: Text('Pos $posNum', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                          ),
+                          Expanded(
+                            child: DropdownButtonFormField<String?>(
+                              initialValue: currentMemberId,
+                              isDense: true,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                              ),
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('デフォルト ($defaultLabel)'),
+                                ),
+                                ...playerMembers.map((m) {
+                                  final isUsedInOtherPos = assignedElsewhere.contains(m.userId) && m.userId != currentMemberId;
+                                  final labelText = isUsedInOtherPos
+                                      ? '${memberDisplayName(m)}（割当中）'
+                                      : memberDisplayName(m);
+                                  return DropdownMenuItem<String?>(
+                                    value: m.userId,
+                                    enabled: !isUsedInOtherPos,
+                                    child: Text(
+                                      labelText,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: isUsedInOtherPos ? Colors.grey.shade400 : AppColors.textDark,
+                                        fontWeight: m.userId == currentMemberId ? FontWeight.bold : FontWeight.normal,
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
+                              onChanged: (val) {
+                                setDialogState(() {
+                                  selectedMemberIds[t.id] = val;
+                                });
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('反映する', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
       ),
     );
 
     if (confirmed != true) return;
+    final memberMap = {for (final m in playerMembers) m.userId: m};
+    final Map<String, String> resolvedLabels = {};
+    for (final t in currentTokens) {
+      final posNum = t.id.replaceAll(RegExp(r'[^0-9]'), '');
+      final defaultLabel = targetType == 'defense' ? 'X$posNum' : posNum;
+      final mid = selectedMemberIds[t.id];
+      if (mid != null && memberMap.containsKey(mid)) {
+        resolvedLabels[t.id] = memberShortLabel(memberMap[mid]!);
+      } else {
+        resolvedLabels[t.id] = defaultLabel;
+      }
+    }
+
     setState(() {
       _frames = _frames.map((frame) {
         final updated = frame.tokens.map((t) {
-          if (labels.containsKey(t.id)) {
-            return t.copyWith(label: labels[t.id]);
+          if (resolvedLabels.containsKey(t.id)) {
+            return t.copyWith(label: resolvedLabels[t.id]);
           }
           return t;
         }).toList();
@@ -1018,7 +1090,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
               children: [
                 const Icon(Icons.auto_awesome, color: AppColors.accentOrange),
                 const SizedBox(width: 8),
-                const Expanded(child: Text('AI 戦術生成＆対話ブラッシュアップ', style: TextStyle(fontSize: 16))),
+                const Expanded(child: Text('AI 戦術生成＆対話ブラッシュアップ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
                 if (_aiChatHistory.isNotEmpty)
                   TextButton(
                     onPressed: () {
@@ -1189,6 +1261,10 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
       final generatedFramesRaw = (data['keyframes'] as List? ?? []);
       if (generatedFramesRaw.isNotEmpty) {
         final coachReply = (data['coach_reply'] as String?) ?? '盤面を更新しました。';
+        // AI生成前に割り当てられていた背番号・プレイヤー名のラベルを退避
+        final preservedLabels = <String, String>{
+          for (final t in _frames[_currentFrameIdx].tokens) t.id: t.label,
+        };
         setState(() {
           if (selectedMode == 'create') {
             _aiChatHistory.clear();
@@ -1199,9 +1275,14 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
           _titleController.text = (data['title'] as String?) ?? _titleController.text;
           _descController.text = (data['description'] as String?) ?? _descController.text;
           _aiProvider = (data['ai_provider'] as String?) ?? 'gemini';
-          _frames = generatedFramesRaw
-              .map((e) => TacticKeyframe.fromJson(e as Map<String, dynamic>))
-              .toList();
+          _frames = generatedFramesRaw.map((e) {
+            final frame = TacticKeyframe.fromJson(e as Map<String, dynamic>);
+            final restoredTokens = frame.tokens.map((t) {
+              final savedLabel = preservedLabels[t.id];
+              return savedLabel != null ? t.copyWith(label: savedLabel) : t;
+            }).toList();
+            return frame.copyWith(tokens: restoredTokens);
+          }).toList();
           _currentFrameIdx = 0;
           _switchPrompt = null;
         });
@@ -1569,44 +1650,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                               borderRadius: BorderRadius.circular(10),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(10),
-                                onTap: () => _openColorPickerDialog(initialTab: 'stroke'),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: AppColors.border, width: 1.2),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Container(
-                                        width: 24,
-                                        height: 24,
-                                        decoration: BoxDecoration(
-                                          color: _resolveStrokePreviewColor(_selectedColor),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: Colors.white, width: 2),
-                                          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
-                                        ),
-                                        child: const Icon(Icons.edit, size: 13, color: Colors.white),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      const Text(
-                                        '線の色',
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textDark),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Material(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(10),
-                                onTap: () => _openColorPickerDialog(initialTab: 'token'),
+                                onTap: _openColorPickerDialog,
                                 child: Container(
                                   width: double.infinity,
                                   padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
@@ -1620,30 +1664,40 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                                         mainAxisAlignment: MainAxisAlignment.center,
                                         children: [
                                           Container(
-                                            width: 18,
-                                            height: 18,
+                                            width: 16,
+                                            height: 16,
+                                            decoration: BoxDecoration(
+                                              color: _resolveStrokePreviewColor(_selectedColor),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white, width: 1.2),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Container(
+                                            width: 16,
+                                            height: 16,
                                             decoration: BoxDecoration(
                                               color: _offenseTokenColor,
                                               shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white, width: 1.5),
+                                              border: Border.all(color: Colors.white, width: 1.2),
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
+                                          const SizedBox(width: 3),
                                           Container(
-                                            width: 18,
-                                            height: 18,
+                                            width: 16,
+                                            height: 16,
                                             decoration: BoxDecoration(
                                               color: _defenseTokenColor,
                                               shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white, width: 1.5),
+                                              border: Border.all(color: Colors.white, width: 1.2),
                                             ),
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 3),
+                                      const SizedBox(height: 4),
                                       const Text(
-                                        '駒の色',
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                                        '色設定',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.textDark),
                                       ),
                                     ],
                                   ),
@@ -2238,28 +2292,82 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                          foregroundColor: _showTrailsOnPlay ? AppColors.accentOrange : AppColors.textMuted,
-                          side: BorderSide(color: _showTrailsOnPlay ? AppColors.accentOrange : AppColors.border),
+                      child: Material(
+                        color: _showTrailsOnPlay ? AppColors.primaryNavy.withValues(alpha: 0.12) : Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => _showTrailsOnPlay = !_showTrailsOnPlay),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _showTrailsOnPlay ? AppColors.primaryNavy : AppColors.border,
+                                width: _showTrailsOnPlay ? 1.6 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _showTrailsOnPlay ? Icons.check_circle : Icons.timeline,
+                                  size: 19,
+                                  color: _showTrailsOnPlay ? AppColors.primaryNavy : AppColors.textMuted,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '軌跡',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: _showTrailsOnPlay ? AppColors.primaryNavy : AppColors.textDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        onPressed: () => setState(() => _showTrailsOnPlay = !_showTrailsOnPlay),
-                        icon: Icon(_showTrailsOnPlay ? Icons.timeline : Icons.linear_scale, size: 15),
-                        label: const Text('軌跡', style: TextStyle(fontSize: 10.5)),
                       ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                          foregroundColor: _showGhostPrevious ? AppColors.secondaryBlue : AppColors.textMuted,
-                          side: BorderSide(color: _showGhostPrevious ? AppColors.secondaryBlue : AppColors.border),
+                      child: Material(
+                        color: _showGhostPrevious ? AppColors.primaryNavy.withValues(alpha: 0.12) : Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => _showGhostPrevious = !_showGhostPrevious),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _showGhostPrevious ? AppColors.primaryNavy : AppColors.border,
+                                width: _showGhostPrevious ? 1.6 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _showGhostPrevious ? Icons.check_circle : Icons.blur_on,
+                                  size: 19,
+                                  color: _showGhostPrevious ? AppColors.primaryNavy : AppColors.textMuted,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '残像',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: _showGhostPrevious ? AppColors.primaryNavy : AppColors.textDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        onPressed: () => setState(() => _showGhostPrevious = !_showGhostPrevious),
-                        icon: const Icon(Icons.flip_to_back, size: 15),
-                        label: const Text('残像', style: TextStyle(fontSize: 10.5)),
                       ),
                     ),
                   ],
@@ -2269,21 +2377,25 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                 if (canEdit) ...[
                   const Divider(height: 12),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _CountSpinner(
-                        label: 'OF',
-                        color: _offenseTokenColor,
-                        count: _visibleCount('offense'),
-                        onDec: () => _updateTeamCount('offense', -1),
-                        onInc: () => _updateTeamCount('offense', 1),
+                      Expanded(
+                        child: _CountSpinner(
+                          label: 'OF',
+                          color: _offenseTokenColor,
+                          count: _visibleCount('offense'),
+                          onDec: () => _updateTeamCount('offense', -1),
+                          onInc: () => _updateTeamCount('offense', 1),
+                        ),
                       ),
-                      _CountSpinner(
-                        label: 'DF',
-                        color: _defenseTokenColor,
-                        count: _visibleCount('defense'),
-                        onDec: () => _updateTeamCount('defense', -1),
-                        onInc: () => _updateTeamCount('defense', 1),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _CountSpinner(
+                          label: 'DF',
+                          color: _defenseTokenColor,
+                          count: _visibleCount('defense'),
+                          onDec: () => _updateTeamCount('defense', -1),
+                          onInc: () => _updateTeamCount('defense', 1),
+                        ),
                       ),
                     ],
                   ),
@@ -2340,9 +2452,15 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                     itemBuilder: (context, idx) {
                       final selected = idx == _currentFrameIdx;
                       return ChoiceChip(
-                        label: Text('Step ${idx + 1}', style: const TextStyle(fontSize: 11)),
+                        label: Text('Step ${idx + 1}', style: const TextStyle(fontSize: 12)),
                         selected: selected,
-                        selectedColor: AppColors.primaryNavy,
+                        selectedColor: AppColors.accentOrange,
+                        checkmarkColor: Colors.white,
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: selected ? AppColors.accentOrange : AppColors.border,
+                          width: selected ? 1.5 : 1.0,
+                        ),
                         labelStyle: TextStyle(
                           color: selected ? Colors.white : AppColors.textDark,
                           fontWeight: FontWeight.bold,
@@ -2360,7 +2478,16 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                 ),
 
                 const Divider(height: 14),
-                const Text('作戦解説・ポイントメモ', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                const Row(
+                  children: [
+                    Icon(Icons.notes_rounded, size: 19, color: AppColors.primaryNavy),
+                    SizedBox(width: 6),
+                    Text(
+                      '作戦解説・ポイントメモ',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 4),
                 Expanded(
                   child: TextField(
@@ -2450,19 +2577,33 @@ class _CountSpinner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.4), width: 1.2),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color)),
-          InkWell(onTap: onDec, child: const Padding(padding: EdgeInsets.all(3), child: Icon(Icons.remove, size: 15))),
-          Text('$count', style: AppTheme.tabularNumber(fontSize: 12.5, color: color)),
-          InkWell(onTap: onInc, child: const Padding(padding: EdgeInsets.all(3), child: Icon(Icons.add, size: 15))),
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: onDec,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.remove, size: 19, color: color),
+            ),
+          ),
+          Text('$count', style: AppTheme.tabularNumber(fontSize: 15.5, color: color)),
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: onInc,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.add, size: 19, color: color),
+            ),
+          ),
         ],
       ),
     );
