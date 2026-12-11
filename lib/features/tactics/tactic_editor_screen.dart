@@ -783,7 +783,7 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
   Future<void> _openRosterAssignDialog(List<TeamMemberItem> members) async {
     final playerMembers = members.where((m) => m.isPlayer).toList();
     final targetType = _tacticSide == 'defense' ? 'defense' : 'offense';
-    final currentTokens = _frames[_currentFrameIdx].tokens.where((t) => t.type == targetType).toList();
+    final currentTokens = _frames[_currentFrameIdx].tokens.where((t) => t.type == targetType && t.visible).toList();
 
     String memberShortLabel(TeamMemberItem m) {
       if (m.uniformNumber != null) return '#${m.uniformNumber}';
@@ -823,9 +823,11 @@ class _TacticEditorScreenState extends ConsumerState<TacticEditorScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    playerMembers.isEmpty
-                        ? '登録されているプレイヤーがいません。'
-                        : '各ポジション（1〜5）にプレイヤーを割り当てられます（同一選手の重複選択は不可）。',
+                    currentTokens.isEmpty
+                        ? '現在表示されている${_tacticSide == 'defense' ? 'DF' : 'OF'}のコマが0人です。人数を増やしてから割り当ててください。'
+                        : playerMembers.isEmpty
+                            ? '登録されているプレイヤーがいません。'
+                            : '表示中のポジション（${currentTokens.length}人分）にプレイヤーを割り当てられます（同一選手の重複選択は不可）。',
                     style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 12),
