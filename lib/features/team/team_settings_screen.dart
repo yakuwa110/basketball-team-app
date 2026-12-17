@@ -138,15 +138,21 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.manage_accounts, color: AppColors.primaryNavy),
-              SizedBox(width: 8),
-              Expanded(
+              const Icon(Icons.manage_accounts, color: AppColors.primaryNavy),
+              const SizedBox(width: 8),
+              const Expanded(
                 child: Text(
                   'アカウント情報の編集',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
+              ),
+              IconButton(
+                tooltip: '閉じる',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 22),
+                onPressed: isSaving ? null : () => Navigator.pop(ctx, false),
               ),
             ],
           ),
@@ -223,10 +229,6 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: isSaving ? null : () => Navigator.pop(ctx, false),
-              child: const Text('キャンセル'),
-            ),
             ElevatedButton(
               onPressed: isSaving
                   ? null
@@ -398,14 +400,30 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     final result = await showDialog<int?>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('${member.displayName} の背番号設定', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${member.displayName} の背番号設定',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+            IconButton(
+              tooltip: '閉じる',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 22),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(labelText: '背番号（0〜99 / 空欄で解除）'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
           ElevatedButton(
             onPressed: () {
               final raw = controller.text.trim();
@@ -471,6 +489,12 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                 ),
+                IconButton(
+                  tooltip: '閉じる',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 22),
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                ),
               ],
             ),
             content: SizedBox(
@@ -486,39 +510,81 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                         style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.primaryNavy),
                       ),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedRole,
-                        isDense: true,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'assistant_coach',
-                            child: Text('コーチ（作成・管理）', maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ),
-                          DropdownMenuItem(
-                            value: 'manager',
-                            child: Text('マネージャー（作成・支援）', maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ),
-                          DropdownMenuItem(
-                            value: 'player',
-                            child: Text('プレイヤー（閲覧・投稿）', maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ),
-                        ],
-                        onChanged: isSaving
-                            ? null
-                            : (val) {
-                                if (val != null) {
-                                  setDialogState(() {
-                                    selectedRole = val;
-                                    if (val != 'player') {
-                                      canCreate = true;
-                                    }
-                                  });
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          const roleLabels = <String, String>{
+                            'assistant_coach': 'コーチ（作成・管理）',
+                            'manager': 'マネージャー（作成・支援）',
+                            'player': 'プレイヤー（閲覧・投稿）',
+                          };
+                          final fieldWidth = constraints.maxWidth;
+                          return PopupMenuButton<String>(
+                            enabled: !isSaving,
+                            initialValue: selectedRole,
+                            position: PopupMenuPosition.under,
+                            offset: const Offset(0, -1),
+                            menuPadding: EdgeInsets.zero,
+                            elevation: 3,
+                            color: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: const BorderSide(color: AppColors.border),
+                            ),
+                            constraints: BoxConstraints(
+                              minWidth: fieldWidth,
+                              maxWidth: fieldWidth,
+                            ),
+                            onSelected: (val) {
+                              setDialogState(() {
+                                selectedRole = val;
+                                if (val != 'player') {
+                                  canCreate = true;
                                 }
-                              },
+                              });
+                            },
+                            itemBuilder: (context) => roleLabels.entries.map((entry) {
+                              final isSelected = entry.key == selectedRole;
+                              return PopupMenuItem<String>(
+                                value: entry.key,
+                                height: 42,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  entry.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                    color: isSelected ? AppColors.primaryNavy : AppColors.textDark,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                            child: Container(
+                              width: fieldWidth,
+                              height: 44,
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      roleLabels[selectedRole] ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13.5, color: AppColors.textDark),
+                                    ),
+                                  ),
+                                  const Icon(Icons.arrow_drop_down, color: AppColors.textMuted),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -532,11 +598,23 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                         controller: uniformCtrl,
                         enabled: !isSaving,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           isDense: true,
                           hintText: '空欄で背番号を解除',
-                          prefixIcon: Icon(Icons.tag, size: 18),
-                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          prefixIcon: const Icon(Icons.tag, size: 18),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.primaryNavy, width: 1.5),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -559,7 +637,9 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                                   ),
                                   Text(
-                                    'ONにすると戦術・練習メニューを作成可能',
+                                    '戦術・練習の作成が可能',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                                   ),
                                 ],
@@ -591,8 +671,10 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                         onPressed: isSaving
                             ? null
                             : () async {
-                                Navigator.pop(ctx);
-                                await _removeMember(currentTeam.teamId, member);
+                                final removed = await _removeMember(currentTeam.teamId, member);
+                                if (removed && ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                }
                               },
                         icon: const Icon(Icons.person_remove_outlined, size: 18),
                         label: const Text('チームから除名する', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -603,10 +685,6 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                child: const Text('キャンセル'),
-              ),
               ElevatedButton(
                 onPressed: isSaving
                     ? null
@@ -672,13 +750,24 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('チーム名の変更', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text('チーム名の変更', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            IconButton(
+              tooltip: '閉じる',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 22),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
         content: TextField(
           controller: controller,
           decoration: const InputDecoration(labelText: '新しいチーム名'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('キャンセル')),
           ElevatedButton(
             onPressed: () {
               if (controller.text.trim().isNotEmpty) {
@@ -701,16 +790,27 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     }
   }
 
-  Future<void> _removeMember(String teamId, TeamMemberItem member) async {
+  Future<bool> _removeMember(String teamId, TeamMemberItem member) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('メンバーの除名確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text('メンバーの除名確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            IconButton(
+              tooltip: '閉じる',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 22),
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+          ],
+        ),
         content: Text('${member.displayName} をチームから除名しますか？'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('除名する'),
           ),
@@ -718,7 +818,7 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true) return false;
     try {
       await Supabase.instance.client
           .from('team_members')
@@ -727,8 +827,10 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
           .eq('user_id', member.userId);
       ref.invalidate(teamMembersListProvider(teamId));
       _showSnack('${member.displayName} を除名しました');
+      return true;
     } catch (e) {
       _showSnack('除名処理に失敗しました: $e', isError: true);
+      return false;
     }
   }
 
@@ -747,11 +849,19 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
         builder: (ctx, setDialogState) {
           final isMatch = confirmCtrl.text.trim() == team.teamName.trim();
           return AlertDialog(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.warning_amber_rounded, color: AppColors.danger),
-                SizedBox(width: 8),
-                Text('チームの完全削除', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Icon(Icons.warning_amber_rounded, color: AppColors.danger),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('チームの完全削除', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                IconButton(
+                  tooltip: '閉じる',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 22),
+                  onPressed: () => Navigator.pop(ctx, false),
+                ),
               ],
             ),
             content: Column(
@@ -779,10 +889,6 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('キャンセル'),
-              ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.danger,
@@ -845,10 +951,21 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('チームからの脱退確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text('チームからの脱退確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            IconButton(
+              tooltip: '閉じる',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 22),
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+          ],
+        ),
         content: Text('「${team.teamName}」から脱退しますか？\n再参加するには監督からの新しい招待コードが必要になります。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('キャンセル')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1407,19 +1524,76 @@ class _TeamSettingsScreenState extends ConsumerState<TeamSettingsScreen> {
                                           ),
                                         if (canEditRole) ...[
                                           const SizedBox(width: 6),
-                                          DropdownButton<String>(
-                                            value: m.role,
-                                            underline: const SizedBox.shrink(),
-                                            style: const TextStyle(fontSize: 12.5, color: AppColors.primaryNavy, fontWeight: FontWeight.bold),
-                                            items: const [
-                                              DropdownMenuItem(value: 'assistant_coach', child: Text('コーチ')),
-                                              DropdownMenuItem(value: 'manager', child: Text('マネージャー')),
-                                              DropdownMenuItem(value: 'player', child: Text('プレイヤー')),
-                                            ],
-                                            onChanged: (val) {
-                                              if (val != null) {
-                                                _changeMemberRole(currentTeam.teamId, m, val);
-                                              }
+                                          Builder(
+                                            builder: (context) {
+                                              const pcRoleLabels = <String, String>{
+                                                'assistant_coach': 'コーチ',
+                                                'manager': 'マネージャー',
+                                                'player': 'プレイヤー',
+                                              };
+                                              const double menuWidth = 128;
+                                              return PopupMenuButton<String>(
+                                                initialValue: m.role,
+                                                position: PopupMenuPosition.under,
+                                                offset: const Offset(0, -1),
+                                                menuPadding: EdgeInsets.zero,
+                                                elevation: 3,
+                                                color: Colors.white,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
+                                                  side: const BorderSide(color: AppColors.border),
+                                                ),
+                                                constraints: const BoxConstraints(
+                                                  minWidth: menuWidth,
+                                                  maxWidth: menuWidth,
+                                                ),
+                                                onSelected: (val) => _changeMemberRole(currentTeam.teamId, m, val),
+                                                itemBuilder: (context) => pcRoleLabels.entries.map((entry) {
+                                                  final isSelected = entry.key == m.role;
+                                                  return PopupMenuItem<String>(
+                                                    value: entry.key,
+                                                    height: 40,
+                                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                    child: Text(
+                                                      entry.value,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                                        color: isSelected ? AppColors.primaryNavy : AppColors.textDark,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }).toList(),
+                                                child: Container(
+                                                  width: menuWidth,
+                                                  height: 36,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    borderRadius: BorderRadius.circular(10),
+                                                    border: Border.all(color: AppColors.border),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(
+                                                          pcRoleLabels[m.role] ?? '',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(
+                                                            fontSize: 12.5,
+                                                            color: AppColors.primaryNavy,
+                                                            fontWeight: FontWeight.bold,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const Icon(Icons.arrow_drop_down, size: 18, color: AppColors.textMuted),
+                                                    ],
+                                                  ),
+                                                ),
+                                              );
                                             },
                                           ),
                                         ],
