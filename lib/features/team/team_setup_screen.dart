@@ -39,6 +39,30 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     }
   }
 
+  InputDecoration _inputDecoration({
+    required String labelText,
+    required IconData icon,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      isDense: true,
+      prefixIcon: Icon(icon, size: 20),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.primaryNavy, width: 1.5),
+      ),
+    );
+  }
+
   Future<void> _createTeam() async {
     final rawName = _teamNameController.text.trim();
     if (rawName.isEmpty) {
@@ -55,16 +79,27 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('チーム名の重複確認'),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'チーム名の重複確認',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                tooltip: '閉じる',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 22),
+                onPressed: () => Navigator.pop(ctx, false),
+              ),
+            ],
+          ),
           content: Text('同じチーム名「$rawName」が既に存在します。\n「$numberedCandidate」として作成しますか？'),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('いいえ'),
-            ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('はい'),
+              child: const Text('作成する'),
             ),
           ],
         ),
@@ -133,6 +168,10 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final teams = ref.watch(userTeamsProvider).valueOrNull ?? [];
+    final isMobileWidth = MediaQuery.of(context).size.width < 600;
+    final outerPadding = isMobileWidth ? 14.0 : 20.0;
+    final cardPadding = isMobileWidth ? 16.0 : 20.0;
+    final titleFontSize = isMobileWidth ? 15.5 : 17.0;
 
     return Scaffold(
       appBar: AppBar(
@@ -156,90 +195,140 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
-                  ref.read(selectedTeamIdProvider.notifier).state = null;
-                  await clearLocalDatabaseCache(ref.read(appDatabaseProvider));
-                  ref.read(selectedTeamIdProvider.notifier).state = null;
-                  await Supabase.instance.client.auth.signOut();
+              ref.read(selectedTeamIdProvider.notifier).state = null;
+              await Supabase.instance.client.auth.signOut();
               if (context.mounted) context.go('/login');
             },
           ),
         ],
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.group_add, color: AppColors.accentOrange),
-                            SizedBox(width: 8),
-                            Text('招待コードでチームに参加', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        const Text('監督から共有された8桁の招待コード（有効期限10分）を入力してください。', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: _inviteCodeController,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(labelText: '招待コード（例: A1B2C3D4）', prefixIcon: Icon(Icons.vpn_key_outlined)),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton.icon(
-                          onPressed: _isJoining ? null : _joinTeam,
-                          icon: const Icon(Icons.login),
-                          label: _isJoining
-                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Text('チームに参加する'),
-                        ),
-                      ],
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(outerPadding),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(cardPadding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.group_add, color: AppColors.accentOrange, size: 22),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '招待コードでチームに参加',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: titleFontSize, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            '監督から共有された8桁の招待コード（有効期限10分）を入力してください。',
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _inviteCodeController,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: _inputDecoration(
+                              labelText: '招待コード（例: A1B2C3D4）',
+                              icon: Icons.vpn_key_outlined,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                            ),
+                            onPressed: _isJoining ? null : _joinTeam,
+                            icon: const Icon(Icons.login, size: 19),
+                            label: _isJoining
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Text(
+                                    'チームに参加する',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.add_business, color: AppColors.primaryNavy),
-                            SizedBox(width: 8),
-                            Text('新しいチームを作成する（監督として登録）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        const Text('作成者は自動的に「監督（全権限）」として登録されます。', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: _teamNameController,
-                          decoration: const InputDecoration(labelText: 'チーム名（例: 大阪フェニックスBC）', prefixIcon: Icon(Icons.shield_outlined)),
-                        ),
-                        const SizedBox(height: 16),
-                        OutlinedButton.icon(
-                          onPressed: _isCreating ? null : _createTeam,
-                          icon: const Icon(Icons.add),
-                          label: _isCreating
-                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Text('新規チームを作成する'),
-                        ),
-                      ],
+                  SizedBox(height: isMobileWidth ? 14 : 20),
+                  Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(cardPadding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.add_business, color: AppColors.primaryNavy, size: 22),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  isMobileWidth ? '新しいチームを作成' : '新しいチームを作成する（監督として登録）',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: titleFontSize, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            '作成者は自動的に「監督（全権限）」として登録されます。',
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _teamNameController,
+                            decoration: _inputDecoration(
+                              labelText: 'チーム名（例: 大阪フェニックスBC）',
+                              icon: Icons.shield_outlined,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                            ),
+                            onPressed: _isCreating ? null : _createTeam,
+                            icon: const Icon(Icons.add, size: 19),
+                            label: _isCreating
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Text(
+                                    '新規チームを作成する',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
