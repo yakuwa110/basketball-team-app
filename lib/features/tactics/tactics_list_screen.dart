@@ -269,113 +269,154 @@ class _TacticsListScreenState extends ConsumerState<TacticsListScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _searchController,
-                                  onChanged: (v) => setState(() => _searchQuery = v),
-                                  style: const TextStyle(fontSize: 13.5),
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    hintText: '戦術名・ポイントメモで検索...',
-                                    prefixIcon: const Icon(Icons.search, size: 20),
-                                    suffixIcon: _searchQuery.isNotEmpty
-                                        ? IconButton(
-                                            icon: const Icon(Icons.clear, size: 18),
-                                            onPressed: () {
-                                              _searchController.clear();
-                                              setState(() => _searchQuery = '');
-                                            },
-                                          )
-                                        : null,
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: AppColors.border),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: _sortBy,
-                                    isDense: true,
-                                    icon: const Icon(Icons.sort, size: 18, color: AppColors.primaryNavy),
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.textDark,
-                                    ),
-                                    items: const [
-                                      DropdownMenuItem(value: 'updated_desc', child: Text('更新が新しい順')),
-                                      DropdownMenuItem(value: 'updated_asc', child: Text('更新が古い順')),
-                                      DropdownMenuItem(value: 'title_asc', child: Text('タイトル順')),
-                                    ],
-                                    onChanged: (val) {
-                                      if (val != null) setState(() => _sortBy = val);
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                          SizedBox(
+                            height: 44,
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _buildFilterChip(
-                                  label: 'すべて (${tactics.length})',
-                                  selected: !_hasActiveFilters,
-                                  onTap: _resetFilters,
+                                Expanded(
+                                  child: TextField(
+                                    controller: _searchController,
+                                    onChanged: (v) => setState(() => _searchQuery = v),
+                                    style: const TextStyle(fontSize: 13.5),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      hintText: '戦術名・ポイントメモで検索...',
+                                      prefixIcon: const Icon(Icons.search, size: 20),
+                                      prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 44),
+                                      suffixIcon: _searchQuery.isNotEmpty
+                                          ? IconButton(
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+                                              icon: const Icon(Icons.clear, size: 18),
+                                              onPressed: () {
+                                                _searchController.clear();
+                                                setState(() => _searchQuery = '');
+                                              },
+                                            )
+                                          : null,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                    ),
+                                  ),
                                 ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'オフェンス',
-                                  selected: _sideFilter == 'offense',
-                                  activeColor: AppColors.accentOrange,
-                                  onTap: () => setState(() => _sideFilter = _sideFilter == 'offense' ? 'all' : 'offense'),
-                                ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'ディフェンス',
-                                  selected: _sideFilter == 'defense',
-                                  activeColor: AppColors.primaryNavy,
-                                  onTap: () => setState(() => _sideFilter = _sideFilter == 'defense' ? 'all' : 'defense'),
-                                ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'ハーフコート',
-                                  selected: _courtFilter == 'half',
-                                  onTap: () => setState(() => _courtFilter = _courtFilter == 'half' ? 'all' : 'half'),
-                                ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'オールコート',
-                                  selected: _courtFilter == 'full',
-                                  onTap: () => setState(() => _courtFilter = _courtFilter == 'full' ? 'all' : 'full'),
-                                ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'AI生成',
-                                  icon: Icons.auto_awesome,
-                                  selected: _sourceFilter == 'ai',
-                                  onTap: () => setState(() => _sourceFilter = _sourceFilter == 'ai' ? 'all' : 'ai'),
-                                ),
-                                const SizedBox(width: 6),
-                                _buildFilterChip(
-                                  label: 'ピン留めのみ',
-                                  icon: Icons.push_pin,
-                                  selected: _onlyPinned,
-                                  onTap: () => setState(() => _onlyPinned = !_onlyPinned),
+                                const SizedBox(width: 8),
+                                Container(
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppColors.border),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: _sortBy,
+                                      isDense: true,
+                                      padding: EdgeInsets.zero,
+                                      alignment: AlignmentDirectional.center,
+                                      icon: const Padding(
+                                        padding: EdgeInsets.only(left: 4),
+                                        child: Icon(Icons.sort, size: 18, color: AppColors.primaryNavy),
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.textDark,
+                                        height: 1.2,
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'updated_desc',
+                                          alignment: Alignment.center,
+                                          child: Text('更新が新しい順'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'updated_asc',
+                                          alignment: Alignment.center,
+                                          child: Text('更新が古い順'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'title_asc',
+                                          alignment: Alignment.center,
+                                          child: Text('タイトル順'),
+                                        ),
+                                      ],
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _sortBy = val);
+                                      },
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
+                          ),
+                          const SizedBox(height: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildFilterGroupRow(
+                                categoryLabel: '種別',
+                                chips: [
+                                  _buildFilterChip(
+                                    label: 'すべて (${tactics.length})',
+                                    selected: _sideFilter == 'all',
+                                    onTap: () => setState(() => _sideFilter = 'all'),
+                                  ),
+                                  _buildFilterChip(
+                                    label: 'オフェンス',
+                                    selected: _sideFilter == 'offense',
+                                    activeColor: AppColors.accentOrange,
+                                    onTap: () => setState(() => _sideFilter = _sideFilter == 'offense' ? 'all' : 'offense'),
+                                  ),
+                                  _buildFilterChip(
+                                    label: 'ディフェンス',
+                                    selected: _sideFilter == 'defense',
+                                    activeColor: AppColors.primaryNavy,
+                                    onTap: () => setState(() => _sideFilter = _sideFilter == 'defense' ? 'all' : 'defense'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              _buildFilterGroupRow(
+                                categoryLabel: 'コート',
+                                chips: [
+                                  _buildFilterChip(
+                                    label: 'すべて',
+                                    selected: _courtFilter == 'all',
+                                    onTap: () => setState(() => _courtFilter = 'all'),
+                                  ),
+                                  _buildFilterChip(
+                                    label: 'ハーフコート',
+                                    selected: _courtFilter == 'half',
+                                    onTap: () => setState(() => _courtFilter = _courtFilter == 'half' ? 'all' : 'half'),
+                                  ),
+                                  _buildFilterChip(
+                                    label: 'オールコート',
+                                    selected: _courtFilter == 'full',
+                                    onTap: () => setState(() => _courtFilter = _courtFilter == 'full' ? 'all' : 'full'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              _buildFilterGroupRow(
+                                categoryLabel: '条件',
+                                chips: [
+                                  _buildFilterChip(
+                                    label: 'AI生成',
+                                    icon: Icons.auto_awesome,
+                                    selected: _sourceFilter == 'ai',
+                                    onTap: () => setState(() => _sourceFilter = _sourceFilter == 'ai' ? 'all' : 'ai'),
+                                  ),
+                                  _buildFilterChip(
+                                    label: 'ピン留めのみ',
+                                    icon: Icons.push_pin,
+                                    selected: _onlyPinned,
+                                    onTap: () => setState(() => _onlyPinned = !_onlyPinned),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                           if (_hasActiveFilters) ...[
                             const SizedBox(height: 8),
@@ -488,6 +529,8 @@ class _TacticsListScreenState extends ConsumerState<TacticsListScreen> {
                                                     Expanded(
                                                       child: Text(
                                                         item.title,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
                                                         style: const TextStyle(
                                                           fontWeight: FontWeight.bold,
                                                           fontSize: 16,
@@ -645,6 +688,35 @@ class _TacticsListScreenState extends ConsumerState<TacticsListScreen> {
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildFilterGroupRow({
+    required String categoryLabel,
+    required List<Widget> chips,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 48,
+          child: Text(
+            categoryLabel,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: chips,
+          ),
+        ),
+      ],
     );
   }
 
